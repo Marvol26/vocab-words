@@ -5,7 +5,10 @@
 //
 // Fields: en (as printed), he (first = main translation, rest = alternatives,
 // from the handwritten notes), pos (v/n/adj/adv/phr — used to pick plausible
-// wrong options), marked (highlighted orange on the page).
+// wrong options), marked (highlighted orange on the page), and an optional 5th
+// field: a fixed id. Progress is stored by id, and the id is derived from `en`,
+// so when respelling a word that has progress, keep its old id as the 5th field
+// (e.g. ["directions", [...], "n", true, "direction"]).
 //
 // FAMILIES: look-alike words, offered as wrong options for each other — this is
 // what makes multiple choice real practice (excited vs exciting).
@@ -129,13 +132,14 @@
     ["expensive", "valuable"],
     ["check", "make sure"],
     ["kind", "gentle"],
-    ["calm", "take it easy"]
+    ["calm", "take it easy"],
+    ["gentle", "soft"]
   ];
 
   function idOf(en) { return en.replace(/\s+/g, "-"); }
 
   var list = W.map(function (w) {
-    return { id: idOf(w[0]), en: w[0], he: w[1], pos: w[2], marked: w[3] };
+    return { id: w[4] || idOf(w[0]), en: w[0], he: w[1], pos: w[2], marked: w[3] };
   });
 
   return {

@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  var APP_VERSION = "0.1.0";
+  var APP_VERSION = "0.1.1";
   var Core = window.VocabCore;
   var CONFIG = Core.CONFIG;
   var T = window.VocabText.T;
@@ -13,6 +13,7 @@
     updateAvailable: false,
     feedbackTimer: null,
     lastSummary: null,
+    bootWarning: null,
     cards: { order: null, idx: 0, flipped: false }
   };
   function S() { return App.storage.state; }
@@ -122,8 +123,11 @@
   function save(mutator) {
     var res = App.storage.save(mutator);
     var banner = document.getElementById("save-failure-banner");
-    banner.textContent = res.ok ? "" : T.saveFailure;
-    banner.style.display = res.ok ? "none" : "block";
+    // A load-time problem (too-new data, unreadable data, no storage) stays on
+    // screen — a later save must not replace it with the generic message.
+    var msg = App.bootWarning || (res.ok ? "" : T.saveFailure);
+    banner.textContent = msg;
+    banner.style.display = msg ? "block" : "none";
     return res;
   }
 
@@ -279,7 +283,8 @@
 
   // Keys 1–4 pick an option; Enter continues after a wrong answer.
   document.addEventListener("keydown", function (ev) {
-    if (currentHashScreen() !== "round" || ev.repeat) return;
+    if (currentHashScreen() !== "round") return;
+    if (ev.repeat) { if (ev.key === "Enter") ev.preventDefault(); return; } // a held Enter must not skip the answer
     var cont = document.querySelector('[data-action="continue"]');
     if (ev.key === "Enter" && cont) { ev.preventDefault(); cont.click(); return; }
     if (/^[1-9]$/.test(ev.key) && document.activeElement && document.activeElement.tagName !== "INPUT") {
@@ -502,16 +507,21 @@
     var backend;
     try { backend = window.localStorage; } catch (e) { backend = null; }
     if (!backend) {
+      App.bootWarning = T.noStorage;
       var mem = {};
       backend = { getItem: function (k) { return k in mem ? mem[k] : null; }, setItem: function (k, v) { mem[k] = String(v); } };
     }
     App.storage = new Core.Storage(backend);
     App.storage.load();
-    if (App.storage.loadError) {
+    if (App.storage.loadError === "tooNew") App.bootWarning = T.schemaTooNew;
+    else if (App.storage.loadError === "corrupt") App.bootWarning = T.corrupt;
+    if (App.bootWarning) {
       var banner = document.getElementById("save-failure-banner");
-      banner.textContent = App.storage.loadError === "tooNew" ? T.schemaTooNew : T.corrupt;
+      banner.textContent = App.bootWarning;
       banner.style.display = "block";
     }
+    // Ask the browser not to evict progress under storage pressure (best effort).
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     document.querySelector('[data-action="reload-for-update"]').textContent = T.misc.reloadBtn;
     document.querySelector('[data-action="reload-for-update"]').addEventListener("click", function () { location.reload(); });
     route();

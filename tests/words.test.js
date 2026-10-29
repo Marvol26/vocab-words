@@ -40,6 +40,7 @@ test("words sharing a Hebrew translation are exactly the known pairs (so an edit
     .map(function (k) { return k + ": " + byGloss[k].join(" + "); }).sort();
   assert.deepEqual(shared, [
     "לאסוף: collect + gather",
-    "להתאסף: gather + get-together"
+    "להתאסף: gather + get-together",
+    "לטפל: take-care-of + treat"
   ]);
 });

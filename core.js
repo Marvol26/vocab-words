@@ -38,7 +38,7 @@
       return String(s == null ? "" : s)
         .toLowerCase()
         .replace(/[‘’ʼ]/g, "'")
-        .replace(/[.,!?;:"]+/g, " ")
+        .replace(/[.,!?;:"\-\u2010-\u2014]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
     },
@@ -54,7 +54,8 @@
     },
     // Hebrew glosses compared without the "..." / "(...)" decorations.
     glossKey: function (he) {
-      return String(he).replace(/\([^)]*\)/g, "").replace(/\.+/g, "").replace(/\s+/g, " ").trim();
+      return String(he).replace(/\([^)]*\)/g, "").replace(/\.+/g, "").replace(/\s+/g, " ").trim()
+        .replace(/ [בלמ]$/, ""); // "לטפל ב..." means the same as "לטפל"
     }
   };
 
@@ -171,12 +172,15 @@
         else if (needs) learning.push(w);
         else done.push(w);
       });
-      // Learning words: most recently missed first, then marked, then fewest correct.
+      // Learning words: missed the last time first, then the longest-unasked —
+      // so every word in progress keeps coming back (ranking by "ever missed"
+      // starved never-missed words for dozens of rounds; review 2026-10-29).
+      var missedLast = function (w) { var p = state.words[w.id]; return p.lastWrongAt > 0 && p.lastWrongAt === p.lastAt ? 0 : 1; };
       learning.sort(function (a, b) {
+        if (missedLast(a) !== missedLast(b)) return missedLast(a) - missedLast(b);
         var pa = state.words[a.id], pb = state.words[b.id];
-        if (pb.lastWrongAt !== pa.lastWrongAt) return pb.lastWrongAt - pa.lastWrongAt;
-        if (markedRank(a) !== markedRank(b)) return markedRank(a) - markedRank(b);
-        return (pa.enHe.c + pa.heEn.c) - (pb.enHe.c + pb.heEn.c);
+        if (pa.lastAt !== pb.lastAt) return pa.lastAt - pb.lastAt;
+        return markedRank(a) - markedRank(b);
       });
       fresh.sort(function (a, b) { return markedRank(a) - markedRank(b); });
       done.sort(function (a, b) { return state.words[a.id].lastAt - state.words[b.id].lastAt; });
@@ -323,7 +327,10 @@
       });
     }
     // A saved round survives only if every word in it still exists.
-    if (raw.active && Array.isArray(raw.active.items) && raw.active.items.every(function (i) { return byId[i.wordId]; })) {
+    var known = function (i) {
+      return i && byId[i.wordId] && (!i.options || (Array.isArray(i.options) && i.options.every(function (id) { return byId[id]; })));
+    };
+    if (raw.active && Array.isArray(raw.active.items) && raw.active.items.every(known)) {
       s.active = raw.active;
     }
     return s;
@@ -345,7 +352,8 @@
     } catch (e) {
       this.loadError = "corrupt";
       // Keep the unreadable copy aside rather than overwrite it on the next save.
-      try { this.backend.setItem(CONFIG.STORAGE_KEY + ".corrupt", this.backend.getItem(CONFIG.STORAGE_KEY)); } catch (e2) { /* best effort */ }
+      // Own key per incident, so a second one never overwrites the first copy.
+      try { this.backend.setItem(CONFIG.STORAGE_KEY + ".corrupt." + Date.now(), this.backend.getItem(CONFIG.STORAGE_KEY)); } catch (e2) { /* best effort */ }
     }
     return this.state;
   };

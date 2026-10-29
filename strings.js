@@ -12,9 +12,10 @@ window.VocabText = (function () {
   var T = {
     appTitle: "מילים באנגלית",
     loading: "טוענת...",
-    saveFailure: "השמירה נכשלה — ננסה שוב",
+    saveFailure: "השמירה נכשלה — נסי שוב",
     schemaTooNew: "הגרסה הזו ישנה מדי — צריך לעדכן את האפליקציה",
     corrupt: "לא הצלחנו לקרוא את ההתקדמות השמורה — מתחילות מחדש",
+    noStorage: "אין אפשרות לשמור במכשיר הזה — ההתקדמות תימחק כשסוגרים את הדף",
 
     home: {
       startCta: "בואי נתחיל!",
@@ -46,7 +47,7 @@ window.VocabText = (function () {
       retryNote: "שאלה חוזרת 🔁",
       levelKnown: "⭐ מילה חדשה אצלך!",
       levelMaster: "👑 אלופה במילה הזו!",
-      plusCoins: function (n) { return "+" + bdi(n) + " 🪙"; }
+      plusCoins: function (n) { return bdi("+" + n) + " 🪙"; }
     },
 
     summary: {
@@ -86,7 +87,7 @@ window.VocabText = (function () {
       speech: "להשמיע את המילה באנגלית 🔊",
       homeBtn: "חזרה",
       resetBtn: "איפוס ההתקדמות",
-      resetConfirm: "בטוח? כל ההתקדמות והמטבעות יימחקו. הקלידי את המילה מחק:",
+      resetConfirm: "בטוחה? כל ההתקדמות והמטבעות יימחקו. הקלידי את המילה מחק:",
       resetWord: "מחק",
       resetDone: "ההתקדמות אופסה",
       versionLabel: function (v) { return "גרסה " + bdi(v); }

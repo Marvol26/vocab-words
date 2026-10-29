@@ -200,7 +200,9 @@ test("storage: corrupt data is kept aside; a newer schema is never overwritten",
   var st = new Core.Storage(b);
   st.load();
   assert.equal(st.loadError, "corrupt");
-  assert.equal(b.mem[CONFIG.STORAGE_KEY + ".corrupt"], "{not json");
+  var kept = Object.keys(b.mem).filter(function (k) { return k.indexOf(CONFIG.STORAGE_KEY + ".corrupt.") === 0; });
+  assert.equal(kept.length, 1);
+  assert.equal(b.mem[kept[0]], "{not json");
 
   var b2 = memBackend();
   b2.mem[CONFIG.STORAGE_KEY] = JSON.stringify({ schema: CONFIG.SCHEMA + 1, coins: 50 });
