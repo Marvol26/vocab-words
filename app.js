@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  var APP_VERSION = "0.1.1";
+  var APP_VERSION = "0.1.2";
   var Core = window.VocabCore;
   var CONFIG = Core.CONFIG;
   var T = window.VocabText.T;
@@ -125,7 +125,7 @@
     var banner = document.getElementById("save-failure-banner");
     // A load-time problem (too-new data, unreadable data, no storage) stays on
     // screen — a later save must not replace it with the generic message.
-    var msg = App.bootWarning || (res.ok ? "" : T.saveFailure);
+    var msg = res.ok ? (App.bootWarning || "") : T.saveFailure + (App.bootWarning ? " · " + App.bootWarning : "");
     banner.textContent = msg;
     banner.style.display = msg ? "block" : "none";
     return res;

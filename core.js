@@ -352,8 +352,10 @@
     } catch (e) {
       this.loadError = "corrupt";
       // Keep the unreadable copy aside rather than overwrite it on the next save.
-      // Own key per incident, so a second one never overwrites the first copy.
-      try { this.backend.setItem(CONFIG.STORAGE_KEY + ".corrupt." + Date.now(), this.backend.getItem(CONFIG.STORAGE_KEY)); } catch (e2) { /* best effort */ }
+      // One copy, written once: a later incident never overwrites it, and
+      // repeated launches never pile up copies until storage is full.
+      var aside = CONFIG.STORAGE_KEY + ".corrupt";
+      try { if (this.backend.getItem(aside) == null) this.backend.setItem(aside, this.backend.getItem(CONFIG.STORAGE_KEY)); } catch (e2) { /* best effort */ }
     }
     return this.state;
   };

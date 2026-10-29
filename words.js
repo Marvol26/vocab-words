@@ -142,10 +142,17 @@
     return { id: w[4] || idOf(w[0]), en: w[0], he: w[1], pos: w[2], marked: w[3] };
   });
 
+  // Groups name words by their English, resolved through the list so a fixed id
+  // (5th field) is honoured; an unknown name stays visible to the words test.
+  function idByEn(en) {
+    for (var i = 0; i < list.length; i++) if (list[i].en === en) return list[i].id;
+    return "unknown:" + en;
+  }
+
   return {
     list: list,
-    families: FAMILIES.map(function (f) { return f.map(idOf); }),
-    avoid: AVOID.map(function (p) { return p.map(idOf); }),
+    families: FAMILIES.map(function (f) { return f.map(idByEn); }),
+    avoid: AVOID.map(function (p) { return p.map(idByEn); }),
     idOf: idOf
   };
 });
