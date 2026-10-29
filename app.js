@@ -1,0 +1,521 @@
+"use strict";
+(function () {
+  var APP_VERSION = "0.1.0";
+  var Core = window.VocabCore;
+  var CONFIG = Core.CONFIG;
+  var T = window.VocabText.T;
+  var escapeHtml = window.VocabText.escapeHtml;
+  var en = window.VocabText.en;
+  var bdi = window.VocabText.bdi;
+
+  var App = {
+    storage: null,
+    updateAvailable: false,
+    feedbackTimer: null,
+    lastSummary: null,
+    cards: { order: null, idx: 0, flipped: false }
+  };
+  function S() { return App.storage.state; }
+  var rng = Math.random;
+
+  // ------------------------------------------------------------------
+  // Sound: tiny WebAudio blips (same as the math app), gated by settings.sound.
+  // ------------------------------------------------------------------
+  var audioCtx = null;
+  function ensureAudio() {
+    if (audioCtx) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try { audioCtx = new AC(); } catch (e) { audioCtx = null; }
+  }
+  document.addEventListener("pointerdown", ensureAudio, { passive: true });
+  document.addEventListener("keydown", ensureAudio);
+  function blip(pattern) {
+    if (!audioCtx || !S().settings.sound) return;
+    if (audioCtx.state === "suspended") { audioCtx.resume().catch(function () {}); }
+    var t0 = audioCtx.currentTime;
+    pattern.forEach(function (step, i) {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = step[0];
+      gain.gain.setValueAtTime(0.0001, t0 + i * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.18, t0 + i * 0.12 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.12 + step[1]);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t0 + i * 0.12);
+      osc.stop(t0 + i * 0.12 + step[1] + 0.02);
+    });
+  }
+  var SOUNDS = {
+    correct: [[660, 0.1], [880, 0.14]],
+    wrong: [[330, 0.18]],
+    levelUp: [[523, 0.1], [659, 0.1], [784, 0.1], [1047, 0.22]]
+  };
+
+  // ------------------------------------------------------------------
+  // Speech: the device's own English voice (works offline on iPad, no network).
+  // ------------------------------------------------------------------
+  var enVoice = null;
+  function pickVoice() {
+    if (!window.speechSynthesis) return;
+    var voices = window.speechSynthesis.getVoices() || [];
+    enVoice = voices.filter(function (v) { return /^en[-_]US/i.test(v.lang); })[0] ||
+      voices.filter(function (v) { return /^en/i.test(v.lang); })[0] || null;
+  }
+  if (window.speechSynthesis) {
+    pickVoice();
+    if ("onvoiceschanged" in window.speechSynthesis) window.speechSynthesis.onvoiceschanged = pickVoice;
+  }
+  function speak(text, force) {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    if (!force && !S().settings.speech) return;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new window.SpeechSynthesisUtterance(text);
+      u.lang = "en-US";
+      u.rate = 0.85;
+      if (enVoice) u.voice = enVoice;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* speech is a nicety, never an error */ }
+  }
+  function speakBtn(wordId) {
+    return '<button class="speak" data-speak="' + escapeHtml(wordId) + '" aria-label="' + T.question.speakLabel + '">🔊</button>';
+  }
+  // One delegated listener for every 🔊 button on any screen.
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-speak]");
+    if (!b) return;
+    var w = Core.byId[b.getAttribute("data-speak")];
+    if (w) speak(w.en, true);
+  });
+
+  function heText(w) { return w.he.join(" / "); }
+
+  // ------------------------------------------------------------------
+  // Router
+  // ------------------------------------------------------------------
+  var Screens = {};
+  function currentHashScreen() {
+    var m = /screen=([a-zA-Z-]+)/.exec(location.hash);
+    return m ? m[1] : "home";
+  }
+  // Routes exactly once per navigation (same rule as the math app).
+  function navigate(screen) {
+    var target = "#screen=" + screen;
+    if (location.hash === target) route();
+    else location.hash = target;
+  }
+  function render(html) { document.getElementById("app").innerHTML = html; }
+  function bindAction(name, fn) {
+    var els = document.querySelectorAll('[data-action="' + name + '"]');
+    for (var i = 0; i < els.length; i++) els[i].addEventListener("click", fn);
+  }
+  function route() {
+    clearTimeout(App.feedbackTimer);
+    var name = currentHashScreen();
+    (Screens[name] || Screens.home)();
+    refreshUpdateToast();
+  }
+  window.addEventListener("hashchange", route);
+
+  function save(mutator) {
+    var res = App.storage.save(mutator);
+    var banner = document.getElementById("save-failure-banner");
+    banner.textContent = res.ok ? "" : T.saveFailure;
+    banner.style.display = res.ok ? "none" : "block";
+    return res;
+  }
+
+  function refreshUpdateToast() {
+    var el = document.getElementById("update-toast");
+    el.style.display = App.updateAvailable && currentHashScreen() === "home" ? "flex" : "none";
+  }
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    var hadController = !!navigator.serviceWorker.controller; // first install is not an "update"
+    navigator.serviceWorker.register("sw.js").catch(function () { /* best-effort */ });
+    navigator.serviceWorker.addEventListener("message", function (ev) {
+      if (ev.data && ev.data.type === "updated" && hadController) {
+        App.updateAvailable = true;
+        document.getElementById("update-toast-text").textContent = T.misc.updateAvailable;
+        refreshUpdateToast();
+      }
+    });
+  }
+  function isStandaloneDisplay() {
+    return window.matchMedia && window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+
+  // ------------------------------------------------------------------
+  // Screen: Home
+  // ------------------------------------------------------------------
+  Screens.home = function () {
+    var state = S();
+    var c = Core.Stats.counts(state, state.settings.onlyMarked);
+    var showInstall = !isStandaloneDisplay() && /iPad|iPhone|iPod/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent);
+    render(
+      '<div class="screen" data-screen="home">' +
+        '<div class="hero">🔤</div>' +
+        "<h1>" + T.appTitle + "</h1>" +
+        '<div class="coin-pill">🪙 ' + bdi(state.coins) + "</div>" +
+        '<div class="progress-line">' + (c.mastered === c.total ? T.home.allDone : T.home.progress(c)) + "</div>" +
+        '<div class="bar" aria-hidden="true"><span class="bar-known" style="width:' + pct(c.known + c.mastered, c.total) + '%"></span></div>' +
+        (state.settings.onlyMarked ? '<div class="muted">' + T.home.onlyMarkedNote + "</div>" : "") +
+        '<div><button class="big" data-action="play">' + (state.active ? T.home.resumeCta : T.home.startCta) + "</button></div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="nav-cards">' + T.home.cardsBtn + "</button>" +
+          '<button class="secondary" data-action="nav-words">' + T.home.wordsBtn + "</button>" +
+        "</div>" +
+        (showInstall ? '<div id="install-banner">' + T.home.installBanner + "</div>" : "") +
+        '<button class="ghost" data-action="nav-settings">' + T.home.settingsBtn + "</button>" +
+      "</div>"
+    );
+    bindAction("play", startOrResume);
+    bindAction("nav-cards", function () { App.cards.order = null; navigate("cards"); });
+    bindAction("nav-words", function () { navigate("words"); });
+    bindAction("nav-settings", function () { navigate("settings"); });
+  };
+  function pct(a, b) { return b ? Math.round((100 * a) / b) : 0; }
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter" || ev.repeat || currentHashScreen() !== "home") return;
+    var tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "BUTTON") return;
+    startOrResume();
+  });
+
+  function startOrResume() {
+    if (!S().active) {
+      var res = save(function (s) { s.active = Core.Round.create(s, Date.now(), rng); });
+      if (!res.ok) return;
+    }
+    navigate("round");
+  }
+
+  // ------------------------------------------------------------------
+  // Screen: Round (one question at a time)
+  // ------------------------------------------------------------------
+  Screens.round = function () {
+    var state = S();
+    if (!state.active) { navigate("home"); return; }
+    // Reloaded during feedback: that item is already scored — move on.
+    var item = Core.Round.current(state.active);
+    if (item && item.answered) { save(function (s) { Core.Round.advance(s); }); state = S(); item = Core.Round.current(state.active); }
+    if (!item) { finishRound(); return; }
+    paintQuestion(item);
+  };
+
+  function dotsHtml(round) {
+    var html = "";
+    round.items.forEach(function (it, i) {
+      var cls = "dot";
+      if (it.retry) cls += " retry-slot";
+      if (it.answered) cls += it.correct ? " done" : " miss";
+      if (i === round.idx) cls += " now";
+      html += '<span class="' + cls + '"></span>';
+    });
+    return '<div class="dots" aria-hidden="true">' + html + "</div>";
+  }
+
+  function paintQuestion(item) {
+    var state = S();
+    var w = Core.byId[item.wordId];
+    var prompt, body;
+    if (item.kind === "enHe") {
+      prompt = '<div class="prompt-en">' + en(w.en) + " " + speakBtn(w.id) + "</div>";
+    } else {
+      prompt = '<div class="prompt-he">' + escapeHtml(heText(w)) + "</div>";
+    }
+    if (item.kind === "typed") {
+      body =
+        '<form class="typed" data-form="typed" autocomplete="off">' +
+          '<input id="typed-input" dir="ltr" lang="en" autocapitalize="none" autocorrect="off" spellcheck="false" ' +
+          'autocomplete="off" enterkeyhint="done" placeholder="' + T.question.typedPlaceholder + '" />' +
+          '<button type="submit" data-action="check">' + T.question.checkBtn + "</button>" +
+        "</form>";
+    } else {
+      body = '<div class="options" dir="' + (item.kind === "heEn" ? "ltr" : "rtl") + '">';
+      item.options.forEach(function (id, i) {
+        var o = Core.byId[id];
+        var label = item.kind === "enHe" ? escapeHtml(heText(o)) : en(o.en);
+        body += '<button class="option" data-option="' + escapeHtml(id) + '"><span class="key">' + (i + 1) + "</span>" + label + "</button>";
+      });
+      body += "</div>";
+    }
+    render(
+      '<div class="screen compact" data-screen="round">' +
+        '<div class="topbar">' +
+          '<button class="ghost" data-action="exit">' + T.question.exitBtn + "</button>" +
+          dotsHtml(state.active) +
+          '<div class="coin-pill">🪙 ' + bdi(state.coins) + "</div>" +
+        "</div>" +
+        '<div class="card question">' +
+          (item.retry ? '<div class="muted">' + T.question.retryNote + "</div>" : "") +
+          '<div class="ask">' + T.question[item.kind] + "</div>" +
+          prompt +
+          body +
+          '<div id="feedback" class="feedback" aria-live="polite"></div>' +
+        "</div>" +
+      "</div>"
+    );
+    bindAction("exit", function () { navigate("home"); });
+    var opts = document.querySelectorAll("[data-option]");
+    for (var i = 0; i < opts.length; i++) {
+      opts[i].addEventListener("click", function (ev) { submit(ev.currentTarget.getAttribute("data-option")); });
+    }
+    var form = document.querySelector('[data-form="typed"]');
+    if (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var v = document.getElementById("typed-input").value;
+        if (Core.Text.normalize(v) === "") return; // empty is not an answer
+        submit(v);
+      });
+      document.getElementById("typed-input").focus();
+    }
+    if (item.kind === "enHe") speak(w.en);
+  }
+
+  // Keys 1–4 pick an option; Enter continues after a wrong answer.
+  document.addEventListener("keydown", function (ev) {
+    if (currentHashScreen() !== "round" || ev.repeat) return;
+    var cont = document.querySelector('[data-action="continue"]');
+    if (ev.key === "Enter" && cont) { ev.preventDefault(); cont.click(); return; }
+    if (/^[1-9]$/.test(ev.key) && document.activeElement && document.activeElement.tagName !== "INPUT") {
+      var opts = document.querySelectorAll("[data-option]:not([disabled])");
+      var b = opts[Number(ev.key) - 1];
+      if (b) b.click();
+    }
+  });
+
+  function submit(answer) {
+    var res = save(function (s) { return Core.Round.answer(s, answer, Date.now(), rng); });
+    if (!res.ok || !res.value) return; // save failed (banner shown) or already answered
+    showFeedback(res.value, answer);
+  }
+
+  function showFeedback(r, answer) {
+    var w = r.word;
+    var opts = document.querySelectorAll("[data-option]");
+    for (var i = 0; i < opts.length; i++) {
+      var id = opts[i].getAttribute("data-option");
+      opts[i].disabled = true;
+      if (id === w.id) opts[i].classList.add("right");
+      else if (id === answer) opts[i].classList.add("wrong");
+    }
+    var input = document.getElementById("typed-input");
+    if (input) { input.disabled = true; input.classList.add(r.correct ? "right" : "wrong"); }
+    var check = document.querySelector('[data-action="check"]');
+    if (check) check.disabled = true;
+
+    var fb = document.getElementById("feedback");
+    var extra = r.levelUp === 3 ? T.question.levelMaster : r.levelUp === 2 ? T.question.levelKnown : "";
+    if (r.correct) {
+      var cheer = T.question.correct[Math.floor(rng() * T.question.correct.length)];
+      fb.innerHTML = '<div class="good">' + cheer + (r.coins ? " " + T.question.plusCoins(r.coins) : "") + "</div>" +
+        (extra ? '<div class="levelup">' + extra + "</div>" : "");
+      blip(r.levelUp ? SOUNDS.levelUp : SOUNDS.correct);
+      if (r.kind !== "enHe") speak(w.en);
+      App.feedbackTimer = setTimeout(nextQuestion, extra ? 1600 : 900);
+    } else {
+      fb.innerHTML =
+        '<div class="miss-box">' +
+          "<div>" + T.question.wrong + "</div>" +
+          '<div class="pair">' + en(w.en) + " " + speakBtn(w.id) + ' <span class="eq">=</span> ' + escapeHtml(heText(w)) + "</div>" +
+          (r.kind === "typed" ? '<div class="muted">' + T.question.youWrote(answer) + "</div>" : "") +
+        "</div>" +
+        '<button data-action="continue">' + T.question.continueBtn + "</button>";
+      blip(SOUNDS.wrong);
+      speak(w.en);
+      bindAction("continue", nextQuestion);
+      document.querySelector('[data-action="continue"]').focus();
+    }
+  }
+
+  function nextQuestion() {
+    clearTimeout(App.feedbackTimer);
+    var res = save(function (s) { return Core.Round.advance(s); });
+    if (!res.ok) return;
+    if (Core.Round.isOver(S().active)) finishRound();
+    else Screens.round();
+  }
+
+  function finishRound() {
+    var res = save(function (s) { return Core.Round.finish(s, Date.now()); });
+    if (!res.ok) return;
+    App.lastSummary = res.value;
+    if (res.value && res.value.perfect) blip(SOUNDS.levelUp);
+    navigate("summary");
+  }
+
+  // ------------------------------------------------------------------
+  // Screen: Summary
+  // ------------------------------------------------------------------
+  Screens.summary = function () {
+    var s = App.lastSummary;
+    if (!s) { navigate("home"); return; }
+    var learned = s.levelUps.map(function (u) {
+      var w = Core.byId[u.wordId];
+      return "<li>" + (u.level === 3 ? "👑 " : "⭐ ") + en(w.en) + " = " + escapeHtml(heText(w)) + "</li>";
+    }).join("");
+    render(
+      '<div class="screen" data-screen="summary">' +
+        "<h1>" + T.summary.title + "</h1>" +
+        '<div class="card">' +
+          "<p>" + T.summary.score(s.right, s.total) + "</p>" +
+          (s.perfect ? '<p class="good">' + T.summary.perfect(s.bonus) + "</p>" : "") +
+          '<p class="coin-pill">' + T.summary.coins(s.coins) + "</p>" +
+          (learned ? "<h3>" + T.summary.learnedTitle + '</h3><ul class="learned">' + learned + "</ul>" : "") +
+        "</div>" +
+        '<div class="row">' +
+          '<button class="big" data-action="again">' + T.summary.againBtn + "</button>" +
+          '<button class="secondary" data-action="home">' + T.summary.homeBtn + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+    bindAction("again", function () { App.lastSummary = null; startOrResume(); });
+    bindAction("home", function () { App.lastSummary = null; navigate("home"); });
+  };
+
+  // ------------------------------------------------------------------
+  // Screen: Cards (browse and listen; no scoring)
+  // ------------------------------------------------------------------
+  Screens.cards = function () {
+    var state = S();
+    var pool = Core.Selector.pool(state.settings);
+    if (!App.cards.order || App.cards.order.length !== pool.length) {
+      App.cards.order = pool.map(function (w) { return w.id; });
+      App.cards.idx = 0;
+      App.cards.flipped = false;
+    }
+    var n = App.cards.order.length;
+    var w = Core.byId[App.cards.order[App.cards.idx]];
+    render(
+      '<div class="screen" data-screen="cards">' +
+        "<h2>" + T.cards.title + "</h2>" +
+        '<div class="muted">' + T.cards.count(App.cards.idx + 1, n) + "</div>" +
+        '<div class="card flashcard' + (App.cards.flipped ? " flipped" : "") + '" data-action="flip" role="button" tabindex="0">' +
+          (w.marked ? '<span class="mark" title="🟠">🟠</span>' : "") +
+          '<div class="prompt-en">' + en(w.en) + "</div>" +
+          '<div class="back">' + (App.cards.flipped ? escapeHtml(heText(w)) : '<span class="muted">' + T.cards.flipHint + "</span>") + "</div>" +
+        "</div>" +
+        '<div class="row">' + speakBtn(w.id) + "</div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="prev">' + T.cards.prevBtn + "</button>" +
+          '<button class="secondary" data-action="next">' + T.cards.nextBtn + "</button>" +
+        "</div>" +
+        '<div class="row">' +
+          '<button class="ghost" data-action="shuffle">' + T.cards.shuffleBtn + "</button>" +
+          '<button class="ghost" data-action="home">' + T.cards.homeBtn + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+    function move(d) { App.cards.idx = (App.cards.idx + d + n) % n; App.cards.flipped = false; Screens.cards(); }
+    bindAction("flip", function (ev) {
+      if (ev.target.closest("[data-speak]")) return;
+      App.cards.flipped = !App.cards.flipped;
+      Screens.cards();
+    });
+    bindAction("prev", function () { move(-1); });
+    bindAction("next", function () { move(1); });
+    bindAction("shuffle", function () { App.cards.order = Core.shuffle(App.cards.order, rng); App.cards.idx = 0; App.cards.flipped = false; Screens.cards(); });
+    bindAction("home", function () { navigate("home"); });
+    if (!App.cards.flipped) speak(w.en);
+  };
+
+  // ------------------------------------------------------------------
+  // Screen: Words (everything, with its level)
+  // ------------------------------------------------------------------
+  Screens.words = function () {
+    var state = S();
+    var rows = Core.Selector.pool(state.settings).map(function (w) {
+      var lv = Core.Progress.level(state, w.id);
+      return '<tr class="lv' + lv + '">' +
+        '<td class="lv" title="' + T.words.levelNames[lv] + '">' + T.words.levels[lv] + "</td>" +
+        '<td class="mk">' + (w.marked ? "🟠" : "") + "</td>" +
+        '<td class="w-en">' + en(w.en) + "</td>" +
+        "<td>" + speakBtn(w.id) + "</td>" +
+        '<td class="w-he">' + escapeHtml(heText(w)) + "</td>" +
+      "</tr>";
+    }).join("");
+    render(
+      '<div class="screen top" data-screen="words">' +
+        "<h2>" + T.words.title + "</h2>" +
+        '<div class="muted">' + T.words.legend + "</div>" +
+        '<div class="card"><table class="words">' + rows + "</table></div>" +
+        '<button class="secondary" data-action="home">' + T.words.homeBtn + "</button>" +
+      "</div>"
+    );
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  // ------------------------------------------------------------------
+  // Screen: Settings
+  // ------------------------------------------------------------------
+  var TOGGLES = ["markedFirst", "onlyMarked", "typing", "speech", "sound"];
+  Screens.settings = function () {
+    var st = S().settings;
+    var toggles = TOGGLES.map(function (k) {
+      return '<label class="toggle"><input type="checkbox" data-setting="' + k + '"' + (st[k] ? " checked" : "") + " /> " + T.settings[k] + "</label>";
+    }).join("");
+    render(
+      '<div class="screen" data-screen="settings">' +
+        "<h2>" + T.settings.title + "</h2>" +
+        '<div class="card settings">' + toggles + "</div>" +
+        '<button class="secondary" data-action="home">' + T.settings.homeBtn + "</button>" +
+        '<details class="card reset"><summary>' + T.settings.resetBtn + "</summary>" +
+          "<p>" + T.settings.resetConfirm + "</p>" +
+          '<input id="reset-word" autocomplete="off" /> <button class="danger" data-action="reset">' + T.settings.resetBtn + "</button>" +
+          '<div id="reset-msg" class="muted"></div>' +
+        "</details>" +
+        '<div class="muted">' + T.settings.versionLabel(APP_VERSION) + "</div>" +
+      "</div>"
+    );
+    var boxes = document.querySelectorAll("[data-setting]");
+    for (var i = 0; i < boxes.length; i++) {
+      boxes[i].addEventListener("change", function (ev) {
+        var k = ev.currentTarget.getAttribute("data-setting");
+        var v = ev.currentTarget.checked;
+        // A round already in progress keeps its questions; new settings apply from the next round.
+        if (!save(function (s) { s.settings[k] = v; }).ok) ev.currentTarget.checked = !v;
+      });
+    }
+    bindAction("home", function () { navigate("home"); });
+    bindAction("reset", function () {
+      if (document.getElementById("reset-word").value.trim() !== T.settings.resetWord) return;
+      var res = save(function (s) {
+        var keep = s.settings;
+        var f = Core.freshState();
+        Object.keys(f).forEach(function (k) { s[k] = f[k]; });
+        s.settings = keep;
+      });
+      if (res.ok) document.getElementById("reset-msg").textContent = T.settings.resetDone;
+    });
+  };
+
+  // ------------------------------------------------------------------
+  // Boot
+  // ------------------------------------------------------------------
+  function boot() {
+    document.title = T.appTitle;
+    var backend;
+    try { backend = window.localStorage; } catch (e) { backend = null; }
+    if (!backend) {
+      var mem = {};
+      backend = { getItem: function (k) { return k in mem ? mem[k] : null; }, setItem: function (k, v) { mem[k] = String(v); } };
+    }
+    App.storage = new Core.Storage(backend);
+    App.storage.load();
+    if (App.storage.loadError) {
+      var banner = document.getElementById("save-failure-banner");
+      banner.textContent = App.storage.loadError === "tooNew" ? T.schemaTooNew : T.corrupt;
+      banner.style.display = "block";
+    }
+    document.querySelector('[data-action="reload-for-update"]').textContent = T.misc.reloadBtn;
+    document.querySelector('[data-action="reload-for-update"]').addEventListener("click", function () { location.reload(); });
+    route();
+    registerServiceWorker();
+  }
+  boot();
+})();
