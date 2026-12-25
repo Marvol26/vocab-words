@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  var APP_VERSION = "0.2.0";
+  var APP_VERSION = "0.3.0";
   var Core = window.VocabCore;
   var CONFIG = Core.CONFIG;
   var T = window.VocabText.T;
@@ -14,7 +14,8 @@
     feedbackTimer: null,
     lastSummary: null,
     bootWarning: null,
-    cards: { order: null, idx: 0, flipped: false }
+    cards: { order: null, idx: 0, flipped: false },
+    writing: null
   };
   function S() { return App.storage.state; }
   var rng = Math.random;
@@ -122,12 +123,9 @@
 
   function save(mutator) {
     var res = App.storage.save(mutator);
-    var banner = document.getElementById("save-failure-banner");
     // A load-time problem (too-new data, unreadable data, no storage) stays on
     // screen — a later save must not replace it with the generic message.
-    var msg = res.ok ? (App.bootWarning || "") : T.saveFailure + (App.bootWarning ? " · " + App.bootWarning : "");
-    banner.textContent = msg;
-    banner.style.display = msg ? "block" : "none";
+    setSaveBanner(res.ok);
     return res;
   }
 
@@ -172,6 +170,8 @@
         '<div class="row">' +
           '<button class="secondary" data-action="nav-cards">' + T.home.cardsBtn + "</button>" +
           '<button class="secondary" data-action="nav-words">' + T.home.wordsBtn + "</button>" +
+          (hasWriting() ? '<button class="secondary" data-action="nav-writing">' + T.writing.homeBtn + "</button>" : "") +
+          (hasUnseen() ? '<button class="secondary" data-action="nav-unseens">' + T.unseen.homeBtn + "</button>" : "") +
         "</div>" +
         (showInstall ? '<div id="install-banner">' + T.home.installBanner + "</div>" : "") +
         '<button class="ghost" data-action="nav-settings">' + T.home.settingsBtn + "</button>" +
@@ -180,6 +180,8 @@
     bindAction("play", startOrResume);
     bindAction("nav-cards", function () { App.cards.order = null; navigate("cards"); });
     bindAction("nav-words", function () { navigate("words"); });
+    bindAction("nav-writing", function () { navigate("writing"); });
+    bindAction("nav-unseens", function () { navigate("unseens"); });
     bindAction("nav-settings", function () { navigate("settings"); });
   };
   function pct(a, b) { return b ? Math.round((100 * a) / b) : 0; }
@@ -460,6 +462,358 @@
   };
 
   // ------------------------------------------------------------------
+  // Screens: Writing (task list) and Write (one task). Free text, saved on
+  // the device under its own key; nothing is marked and nothing is sent.
+  // ------------------------------------------------------------------
+  // After a half-finished update the files can be from two versions: then these
+  // screens are simply not offered, and the word practice still works.
+  function hasWriting() { return !!(App.writing && Core.Writing && T.writing && Core.Writing.tasks.length); }
+  function hasUnseen() { return !!(CONFIG.UNSEEN_ENABLED && App.writing && Core.Unseen && T.unseen && Core.Unseen.texts.length); }
+
+  // Saves one typed text or answer and says so next to the field: the banner
+  // at the bottom of the screen is hidden behind the iPad keyboard.
+  function saveText(key, value) {
+    var ok = App.writing.set(key, value).ok;
+    setSaveBanner(ok);
+    var el = document.getElementById("save-status");
+    if (el) {
+      el.textContent = ok ? T.writing.saved : T.writing.notSaved;
+      el.className = "save-status" + (ok ? "" : " bad");
+    }
+    return ok;
+  }
+  // Copies `request`; if the device refuses, shows it in a box to copy by hand.
+  function copyForChecking(request) {
+    var msg = document.getElementById("copy-msg");
+    var manual = document.getElementById("copy-manual-box");
+    manual.innerHTML = "";
+    copyText(request, function (ok) {
+      if (!document.body.contains(msg)) return; // she already left this screen
+      if (ok) { msg.textContent = T.writing.copied; return; }
+      msg.textContent = T.writing.copyManual;
+      manual.innerHTML = '<textarea id="copy-manual" dir="ltr" readonly></textarea>';
+      var ta = manual.firstChild;
+      ta.value = request;
+      ta.focus();
+      ta.select();
+    });
+  }
+
+  Screens.writing = function () {
+    if (!hasWriting()) { navigate("home"); return; }
+    App.writing.load(); // another open copy of the app may have saved since
+    var items = Core.Writing.tasks.map(function (t, i) {
+      return '<button class="task" data-task="' + escapeHtml(t.id) + '">' +
+        "<span>" + '<span class="num">' + T.writing.taskNumber(i + 1) + "</span> " + en(t.title) + "</span>" +
+        (App.writing.get(t.id) ? '<span class="muted">' + T.writing.started + "</span>" : "") +
+      "</button>";
+    }).join("");
+    render(
+      '<div class="screen top" data-screen="writing">' +
+        "<h2>" + T.writing.title + "</h2>" +
+        '<div class="muted">' + T.writing.intro + "</div>" +
+        (App.writing.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
+        '<div class="tasks">' + items + "</div>" +
+        '<button class="secondary" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+      "</div>"
+    );
+    var btns = document.querySelectorAll("[data-task]");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function (ev) { navigate("write&task=" + ev.currentTarget.getAttribute("data-task")); });
+    }
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  function setSaveBanner(ok) {
+    var banner = document.getElementById("save-failure-banner");
+    var msg = ok ? (App.bootWarning || "") : T.saveFailure + (App.bootWarning ? " · " + App.bootWarning : "");
+    banner.textContent = msg;
+    banner.style.display = msg ? "block" : "none";
+  }
+
+  function copyText(text, done) {
+    function fallback() {
+      var ok = false;
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (e) { ok = false; }
+      done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else fallback();
+  }
+
+  Screens.write = function () {
+    if (!hasWriting()) { navigate("home"); return; }
+    App.writing.load(); // another open copy of the app may have saved since
+    var m = /task=([a-z0-9-]+)/.exec(location.hash);
+    var task = m ? Core.Writing.task(m[1]) : null;
+    if (!task) { navigate("writing"); return; }
+    var parts = CONFIG.WRITING_PARTS;
+    var partRows = Core.Writing.parts.map(function (k) {
+      return '<li data-part="' + k + '">' +
+        "<b>" + escapeHtml((T.writing.partNeed[parts[k].need] || parts[k].need) + " " + T.writing.partNames[k]) + ":</b> " +
+        escapeHtml(task[k]) + " (" + escapeHtml(T.writing.points(parts[k].points)) + ") " +
+        '<span class="count" data-count="' + k + '"></span>' +
+      "</li>";
+    }).join("");
+    render(
+      '<div class="screen top" data-screen="write">' +
+        '<div class="card writing">' +
+          '<div class="sheet" lang="en">' +
+            "<h3>" + escapeHtml(task.title) + "</h3>" +
+            "<p>" + escapeHtml(task.prompt) + "</p>" +
+            "<p>" + escapeHtml(T.writing.tense) + "</p>" +
+            '<ul class="parts">' + partRows + "</ul>" +
+            "<p>" + escapeHtml(T.writing.reminder) + "</p>" +
+          "</div>" +
+          "<details><summary>" + T.writing.heHelp + "</summary><p>" + escapeHtml(task.he || "") + "</p></details>" +
+          (App.writing.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
+          '<div id="save-status" class="save-status" aria-live="polite"></div>' +
+          '<textarea id="write-text" dir="ltr" lang="en" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" ' +
+            'maxlength="' + CONFIG.WRITING_MAX_CHARS + '" placeholder="' + escapeHtml(T.writing.placeholder) + '"></textarea>' +
+          '<div class="muted">' + T.writing.countNote + "</div>" +
+          '<div class="row"><button data-action="copy">' + T.writing.copyBtn + "</button></div>" +
+          '<div id="copy-msg" class="muted" aria-live="polite"></div>' +
+          '<div id="copy-manual-box"></div>' +
+        "</div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="list">' + T.writing.listBtn + "</button>" +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+    var box = document.getElementById("write-text");
+    box.value = App.writing.get(task.id);
+    function paintCounts() {
+      var c = Core.Writing.count(box.value);
+      Core.Writing.parts.forEach(function (k) {
+        var li = document.querySelector('[data-part="' + k + '"]');
+        li.className = c[k] >= parts[k].need ? "full" : "";
+        li.querySelector("[data-count]").innerHTML = T.writing.counter(c[k], parts[k].need);
+      });
+    }
+    paintCounts();
+    box.addEventListener("input", function () {
+      // Saved on every change: closing the app in the middle loses nothing.
+      saveText(task.id, box.value);
+      paintCounts();
+    });
+    bindAction("copy", function () {
+      if (box.value.trim() === "") {
+        document.getElementById("copy-manual-box").innerHTML = "";
+        document.getElementById("copy-msg").textContent = T.writing.emptyNote;
+        return;
+      }
+      copyForChecking(T.writing.checkRequest(task, parts, Core.Writing.parts, box.value.trim()));
+    });
+    bindAction("list", function () { navigate("writing"); });
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  // ------------------------------------------------------------------
+  // Screens: Unseens (list) and Unseen (one text with its questions). The
+  // closed questions are marked here; typed answers go to "copy for checking".
+  // ------------------------------------------------------------------
+  Screens.unseens = function () {
+    if (!hasUnseen()) { navigate("home"); return; }
+    function item(u) {
+      return '<button class="task" data-task="' + escapeHtml(u.id) + '">' +
+        "<span>" + (u.page ? '<span class="num">' + T.unseen.setLabel(u.page, u.set) + "</span> " : "") + en(u.title) + "</span>" +
+        (Core.Unseen.started(u, App.writing) ? '<span class="muted">' + T.unseen.started + "</span>" : "") +
+      "</button>";
+    }
+    var book = Core.Unseen.texts.filter(function (u) { return u.page; }).map(item).join("");
+    var extra = Core.Unseen.texts.filter(function (u) { return !u.page; }).map(item).join("");
+    var items = (book ? '<div class="muted">' + T.unseen.bookHeading + "</div>" + book : "") +
+      (extra ? '<div class="muted">' + T.unseen.extraHeading + "</div>" + extra : "");
+    render(
+      '<div class="screen top" data-screen="unseens">' +
+        "<h2>" + T.unseen.title + "</h2>" +
+        '<div class="muted">' + T.unseen.intro + "</div>" +
+        (App.writing.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
+        '<div class="tasks">' + items + "</div>" +
+        '<button class="secondary" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+      "</div>"
+    );
+    var btns = document.querySelectorAll("[data-task]");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function (ev) { navigate("unseen&task=" + ev.currentTarget.getAttribute("data-task")); });
+    }
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  var LETTERS = "abcdefgh";
+  Screens.unseen = function () {
+    if (!hasUnseen()) { navigate("home"); return; }
+    var m = /task=([a-z0-9-]+)/.exec(location.hash);
+    var u = m ? Core.Unseen.text(m[1]) : null;
+    if (!u) { navigate("unseens"); return; }
+    var U = Core.Unseen, store = App.writing;
+    function key(qi, item) { return U.key(u.id, qi, item); }
+    function verdict(id) { return '<span class="verdict" data-verdict="' + id + '"></span>'; }
+
+    var paragraphs = u.text.map(function (p) {
+      // A line in capitals is a sub-heading inside an article.
+      return (p === p.toUpperCase() ? '<p class="sub">' : "<p>") + escapeHtml(p) + "</p>";
+    }).join("");
+    var glossary = (u.glossary || []).map(function (g) {
+      return escapeHtml(g[0]) + " = " + '<bdi dir="rtl" lang="he">' + escapeHtml(g[1]) + "</bdi>";
+    }).join(" &nbsp;·&nbsp; ");
+
+    var questions = u.questions.map(function (q, qi) {
+      var head, body = "";
+      if (q.type === "choice" || q.type === "multi") {
+        head = (q.type === "choice" ? escapeHtml(T.unseen.choiceLabel) + " " : "") + escapeHtml(q.q) + " " + verdict(qi);
+        var saved = store.get(key(qi)).split(",");
+        body = q.options.map(function (o, oi) {
+          return '<label class="opt"><input type="' + (q.type === "choice" ? "radio" : "checkbox") + '" name="q' + qi + '" data-q="' + qi + '" value="' + oi + '"' +
+            (saved.indexOf(String(oi)) !== -1 ? " checked" : "") + " /> " + LETTERS.charAt(oi) + ". " + escapeHtml(o) + "</label>";
+        }).join("");
+      } else if (q.type === "tf") {
+        head = escapeHtml(q.q);
+        body = q.items.map(function (it, i) {
+          var v = store.get(key(qi, i));
+          return '<div class="tf-row"><span>' + (i + 1) + ". " + escapeHtml(it[0]) + "</span>" +
+            '<span class="tf-btns">' +
+              '<button class="tf' + (v === "T" ? " on" : "") + '" data-tf="' + qi + "/" + i + '" data-v="T">' + escapeHtml(T.unseen.trueBtn) + "</button>" +
+              '<button class="tf' + (v === "F" ? " on" : "") + '" data-tf="' + qi + "/" + i + '" data-v="F">' + escapeHtml(T.unseen.falseBtn) + "</button>" +
+              verdict(qi + "/" + i) +
+            "</span></div>";
+        }).join("");
+      } else {
+        var label = q.type === "complete" ? T.unseen.completeLabel : q.type === "open" ? T.unseen.openLabel : T.unseen.thinkLabel;
+        head = escapeHtml(label) + "<br />" + '<span style="font-weight:normal">' + escapeHtml(q.q) + "</span>";
+        body = '<textarea class="short" data-typed="' + qi + '" dir="ltr" lang="en" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" ' +
+          'maxlength="' + CONFIG.WRITING_MAX_CHARS + '" placeholder="' + escapeHtml(T.unseen.answerPlaceholder) + '"></textarea>';
+      }
+      return '<div class="q ' + q.type + '"><div class="qhead">' + (q.type === "think" ? "" : (qi + 1) + ". ") + head + "</div>" + body + "</div>";
+    }).join("");
+
+    render(
+      '<div class="screen top" data-screen="unseen">' +
+        '<div class="card writing">' +
+          '<div class="sheet" lang="en">' +
+            "<p><i>" + escapeHtml(T.unseen.instruction[u.kind] || T.unseen.instruction.article) + "</i></p>" +
+            "<h3>" + escapeHtml(u.title) + "</h3>" +
+            paragraphs +
+          "</div>" +
+          (u.page ? "<div><b>" + T.unseen.readInBook(u.page) + "</b></div>" : "") +
+          (glossary ? '<div class="glossary" lang="en">' + glossary + "</div>" : "") +
+          (store.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
+          questions +
+          '<div id="save-status" class="save-status" aria-live="polite"></div>' +
+          '<div class="row">' +
+            '<button data-action="check">' + T.unseen.checkBtn + "</button>" +
+            '<button class="secondary" data-action="copy">' + T.unseen.copyBtn + "</button>" +
+          "</div>" +
+          '<div id="check-msg" aria-live="polite"></div>' +
+          '<div id="copy-msg" class="muted" aria-live="polite"></div>' +
+          '<div id="copy-manual-box"></div>' +
+        "</div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="list">' + T.unseen.listBtn + "</button>" +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+
+    // A changed answer is no longer "checked": the marks are cleared.
+    function clearMarks() {
+      var vs = document.querySelectorAll("[data-verdict]");
+      for (var i = 0; i < vs.length; i++) { vs[i].textContent = ""; vs[i].className = "verdict"; }
+      document.getElementById("check-msg").textContent = "";
+    }
+    function setVerdict(id, ok) {
+      var el = document.querySelector('[data-verdict="' + id + '"]');
+      if (!el) return;
+      el.textContent = ok === null ? "" : ok ? "✓" : "✗";
+      el.className = "verdict" + (ok === null ? "" : ok ? " ok" : " no");
+    }
+
+    var typed = document.querySelectorAll("[data-typed]");
+    for (var t = 0; t < typed.length; t++) {
+      typed[t].value = store.get(key(Number(typed[t].getAttribute("data-typed"))));
+      typed[t].addEventListener("input", function (ev) {
+        saveText(key(Number(ev.currentTarget.getAttribute("data-typed"))), ev.currentTarget.value);
+      });
+    }
+    var picks = document.querySelectorAll("[data-q]");
+    for (var p = 0; p < picks.length; p++) {
+      picks[p].addEventListener("change", function (ev) {
+        var qi = Number(ev.currentTarget.getAttribute("data-q"));
+        var on = [];
+        var group = document.querySelectorAll('[data-q="' + qi + '"]');
+        for (var g = 0; g < group.length; g++) if (group[g].checked) on.push(Number(group[g].value));
+        saveText(key(qi), U.multiValue(on));
+        clearMarks();
+      });
+    }
+    var tfs = document.querySelectorAll("[data-tf]");
+    for (var b = 0; b < tfs.length; b++) {
+      tfs[b].addEventListener("click", function (ev) {
+        var id = ev.currentTarget.getAttribute("data-tf").split("/");
+        var v = ev.currentTarget.getAttribute("data-v");
+        if (!saveText(key(Number(id[0]), Number(id[1])), v)) return;
+        var pair = document.querySelectorAll('[data-tf="' + id.join("/") + '"]');
+        for (var k = 0; k < pair.length; k++) pair[k].classList.toggle("on", pair[k].getAttribute("data-v") === v);
+        clearMarks();
+      });
+    }
+
+    bindAction("check", function () {
+      var res = U.mark(u, store);
+      var allAnswered = true;
+      res.questions.forEach(function (r, qi) {
+        if (!r) { if (u.questions[qi].type !== "think" && store.get(key(qi)).trim() === "") allAnswered = false; return; }
+        if (!r.answered) allAnswered = false;
+        if (r.items) r.items.forEach(function (ok, i) { setVerdict(qi + "/" + i, ok); });
+        else setVerdict(qi, r.answered ? r.right : null);
+      });
+      document.getElementById("check-msg").innerHTML =
+        '<div class="good">' + T.unseen.score(res.right, res.total) + "</div>" +
+        '<div class="muted">' + T.unseen.scoreNote + (allAnswered ? "" : " · " + T.unseen.missing) + "</div>";
+    });
+
+    bindAction("copy", function () {
+      var res = U.mark(u, store);
+      var rows = u.questions.map(function (q, qi) {
+        var lines = [];
+        if (q.type === "choice" || q.type === "multi") {
+          var letters = function (v) {
+            return v === "" ? "(no answer)" : v.split(",").map(function (x) { return LETTERS.charAt(Number(x)); }).join(", ");
+          };
+          q.options.forEach(function (o, oi) { lines.push(LETTERS.charAt(oi) + ". " + o); });
+          lines.push("My answer: " + letters(store.get(key(qi))));
+          lines.push("Correct answer: " + letters(q.type === "choice" ? String(q.answer) : U.multiValue(q.answers)));
+        } else if (q.type === "tf") {
+          q.items.forEach(function (it, i) {
+            lines.push((i + 1) + ". " + it[0] + " | my answer: " + (store.get(key(qi, i)) || "(no answer)") + " | correct: " + (it[1] ? "T" : "F"));
+          });
+        } else {
+          lines.push("My answer: " + (store.get(key(qi)).trim() || "(no answer)"));
+          lines.push(q.type === "think" ? "(opinion question)" : "Model answer: " + q.key);
+        }
+        return { q: q.q, lines: lines };
+      });
+      rows.push({ q: "Closed questions marked by the app: " + res.right + " / " + res.total, lines: [] });
+      copyForChecking(T.unseen.checkRequest(u, rows));
+    });
+    bindAction("list", function () { navigate("unseens"); });
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  // ------------------------------------------------------------------
   // Screen: Settings
   // ------------------------------------------------------------------
   var TOGGLES = ["markedFirst", "onlyMarked", "typing", "speech", "sound"];
@@ -546,6 +900,7 @@
     }
     App.storage = new Core.Storage(backend);
     App.storage.load(Date.now());
+    App.writing = Core.WritingStore ? new Core.WritingStore(backend).load() : null;
     if (App.storage.loadError === "tooNew") App.bootWarning = T.schemaTooNew;
     else if (App.storage.loadError === "mismatch") App.bootWarning = T.mismatch;
     else if (App.storage.loadError === "unreadable") App.bootWarning = T.unreadable;

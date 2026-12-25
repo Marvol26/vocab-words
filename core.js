@@ -1,7 +1,7 @@
 "use strict";
 // Pure logic, no DOM. UMD: module.exports under Node, window.VocabCore in the
 // browser. Sections, in order: CONFIG, Text, Progress, Distractors, Selector,
-// Round, Storage, Stats.
+// Round, Storage, Writing, Unseen, Stats.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./words.js"));
   else root.VocabCore = factory(root.VocabWords);
@@ -25,7 +25,17 @@
     ROUNDS_KEPT: 300,        // round history entries kept in storage
     UNREADABLE_COPIES: 5,    // set-aside copies of unreadable saves kept before a start-over is refused
     STORAGE_KEY: "vocab.v1",
-    SCHEMA: 1
+    SCHEMA: 1,
+    // Writing tasks: sentences needed and points per part (from the school sheet).
+    WRITING_PARTS: { positive: { need: 5, points: 8 }, negative: { need: 2, points: 6 }, question: { need: 2, points: 6 } },
+    WRITING_MIN_WORDS: 2,    // fewer words than this is not counted as a sentence
+    WRITING_MAX_CHARS: 3000, // longest saved text per task
+    WRITING_KEY: "vocab.writing.v1", // the pupil's texts: a separate key, so they never touch the word progress
+    WRITING_SCHEMA: 1,
+    // The unseen (reading) screens are built but parked: Marat is waiting for
+    // last year's test and the teacher's instructions before deciding their
+    // form (2026-12-25). While false they are not offered and not reachable.
+    UNSEEN_ENABLED: false
   };
 
   var byId = {};
@@ -472,6 +482,195 @@
   };
 
   // ------------------------------------------------------------------
+  // Writing — free-text tasks. The app cannot mark sentences; it only counts
+  // roughly, so the pupil sees how far she is from the 5 / 2 / 2 target.
+  // ------------------------------------------------------------------
+  var PART_KEYS = ["positive", "negative", "question"];
+  // Only Past Simple sentences are counted, because that is what the tasks
+  // ask for: "How are you?" and "I am fine." add nothing. Misspelt negatives
+  // (didnt, did'nt, dident) still count: correcting them is the marker's job.
+  var PAST_NEGATIVE = /\b(?:did|was|were|could)n[',]?t\b|\bdid[',]nt\b|\bdident\b|\b(?:did|was|were|could)\s+not\b/;
+  var PAST_HELPER = /\b(?:did|was|were|could)\b/;
+  var NOT_PAST_ED = { bed: 1, red: 1, need: 1, feed: 1, speed: 1, seed: 1, weed: 1, indeed: 1, hundred: 1, shed: 1 };
+  var IRREGULAR_PAST = {};
+  ("was were had did could went came saw ate got took made gave bought brought thought taught caught found felt left met " +
+   "told said knew grew flew drew threw wrote rode drove spoke broke woke chose froze stole ran swam sang rang drank began " +
+   "sat stood understood forgot heard held kept slept swept wept paid sent spent lent built lost won wore tore sold read put " +
+   "cut hit let hurt cost shut fell became blew bit hid slid lit shook fed led fought meant dealt dreamt learnt burnt spelt " +
+   "hung dug stuck struck swung shot shone rose lay laid").split(" ").forEach(function (v) { IRREGULAR_PAST[v] = true; });
+  function hasPastVerb(words) {
+    return words.some(function (w) {
+      return IRREGULAR_PAST[w] === true || (/^[a-z]{2,}ed$/.test(w) && NOT_PAST_ED[w] !== 1);
+    });
+  }
+  var writingTasks = (Array.isArray(Words.writing) ? Words.writing : []).filter(function (t) {
+    return t && typeof t.id === "string" && typeof t.title === "string";
+  });
+  var Writing = {
+    parts: PART_KEYS,
+    tasks: writingTasks,
+    task: function (id) {
+      for (var i = 0; i < writingTasks.length; i++) if (writingTasks[i].id === id) return writingTasks[i];
+      return null;
+    },
+    // A sentence ends at . ! ? or a line break. It is a question if it ends
+    // with "?" and has did / was / were / could; negative if it has didn't /
+    // wasn't / weren't / couldn't (or "did not"...); positive if it has a past
+    // verb (-ed or a common irregular one). Anything else is not counted, so
+    // greetings and present-tense sentences never make a part look complete.
+    count: function (text) {
+      var out = { positive: 0, negative: 0, question: 0 };
+      var s = String(text == null ? "" : text).toLowerCase()
+        .replace(/[‘’ʼ`´]/g, "'")
+        .replace(/\u2026/g, ".")
+        .replace(/(\d)[.:](?=\d)/g, "$1")              // 5.50, 8:30
+        .replace(/(\d)\s?([ap])\.\s?m\.?/g, "$1$2m");  // 8 p.m.
+      var re = /([^.!?\n]+)([.!?]*)/g, m;
+      while ((m = re.exec(s))) {
+        var body = m[1];
+        var words = body.match(/[a-z0-9']+/g) || [];
+        if (words.length < CONFIG.WRITING_MIN_WORDS) continue;
+        if (m[2].indexOf("?") !== -1) { if (PAST_HELPER.test(body.replace(/n[',]?t\b/g, ""))) out.question += 1; }
+        else if (PAST_NEGATIVE.test(body)) out.negative += 1;
+        else if (hasPastVerb(words)) out.positive += 1;
+      }
+      return out;
+    }
+  };
+
+  // The typed texts and answers live under their own key. Nothing is dropped
+  // on load, even if its task no longer exists. A saved value that this code
+  // cannot read fully is copied aside first; if that copy cannot be made,
+  // saving stays blocked so the value is never overwritten.
+  function readTexts(txt) {
+    // -> { texts, clean } or null. `clean` is false if some entry was not a string.
+    var raw = null;
+    try { raw = JSON.parse(txt); } catch (e) { return null; }
+    // Saved by a newer version, whatever its shape: never treated as damaged.
+    if (raw && typeof raw === "object" && raw.schema > CONFIG.WRITING_SCHEMA) return { texts: {}, clean: false, tooNew: true };
+    if (!raw || typeof raw !== "object" || !raw.texts || typeof raw.texts !== "object" || Array.isArray(raw.texts)) return null;
+    var out = { texts: {}, clean: true, tooNew: false };
+    Object.keys(raw.texts).forEach(function (id) {
+      if (typeof raw.texts[id] === "string") out.texts[id] = raw.texts[id]; else out.clean = false;
+    });
+    return out;
+  }
+  function WritingStore(backend) {
+    this.backend = backend;
+    this.texts = {};
+    this.blocked = false;
+  }
+  WritingStore.prototype.load = function () {
+    this.texts = {};
+    this.blocked = false;
+    var txt;
+    try { txt = this.backend.getItem(CONFIG.WRITING_KEY); } catch (e) { this.blocked = true; return this; }
+    if (txt == null || txt === "") return this;
+    var read = readTexts(txt);
+    if (read && read.tooNew) { this.blocked = true; return this; }
+    if (read && read.clean) { this.texts = read.texts; return this; }
+    // Not (only) something this code wrote: keep it aside, go on only if a copy exists.
+    var aside = CONFIG.WRITING_KEY + ".corrupt";
+    var kept = false;
+    try {
+      for (var n = 1; n <= CONFIG.UNREADABLE_COPIES && !kept; n++) {
+        var key = n === 1 ? aside : aside + "." + n;
+        if (this.backend.getItem(key) == null) this.backend.setItem(key, txt);
+        kept = this.backend.getItem(key) === txt;
+      }
+    } catch (e2) { kept = false; }
+    if (!kept) { this.blocked = true; return this; }
+    if (read) this.texts = read.texts; // the readable entries are still shown
+    this.replaceOnce = txt;           // exactly this value may be written over
+    return this;
+  };
+  WritingStore.prototype.get = function (id) {
+    return Object.prototype.hasOwnProperty.call(this.texts, id) ? this.texts[id] : "";
+  };
+  // Writes one entry. The saved value is read again first, so another open
+  // copy of the app (a second tab) never loses what it saved meanwhile.
+  WritingStore.prototype.set = function (id, text) {
+    if (this.blocked) return { ok: false };
+    var base = this.texts;
+    try {
+      var txt = this.backend.getItem(CONFIG.WRITING_KEY);
+      if (txt != null && txt !== "" && txt !== this.replaceOnce) {
+        var read = readTexts(txt);
+        if (!read || !read.clean || read.tooNew) return { ok: false }; // changed under us into something unreadable
+        base = read.texts;
+      }
+    } catch (e0) { return { ok: false }; }
+    var clone = {};
+    Object.keys(base).forEach(function (k) { clone[k] = base[k]; });
+    var t = String(text == null ? "" : text).slice(0, CONFIG.WRITING_MAX_CHARS);
+    if (t === "") delete clone[id]; else clone[id] = t;
+    try {
+      this.backend.setItem(CONFIG.WRITING_KEY, JSON.stringify({ schema: CONFIG.WRITING_SCHEMA, texts: clone }));
+    } catch (e) {
+      return { ok: false };
+    }
+    this.texts = clone;
+    this.replaceOnce = null;
+    return { ok: true };
+  };
+
+  // ------------------------------------------------------------------
+  // Unseen — reading texts with questions. The app marks the closed questions
+  // (choice, multi, true/false); typed answers are for a person or Claude.
+  // Answers are saved in the WritingStore under "u/<text id>/<question>[/<item>]".
+  // ------------------------------------------------------------------
+  var UNSEEN_TYPES = ["choice", "multi", "tf", "open", "complete", "think"];
+  var unseenTexts = (Array.isArray(Words.unseens) ? Words.unseens : []).filter(function (u) {
+    return u && typeof u.id === "string" && typeof u.title === "string" && Array.isArray(u.text) && Array.isArray(u.questions) &&
+      u.questions.every(function (q) { return q && UNSEEN_TYPES.indexOf(q.type) !== -1; });
+  });
+  var Unseen = {
+    texts: unseenTexts,
+    text: function (id) {
+      for (var i = 0; i < unseenTexts.length; i++) if (unseenTexts[i].id === id) return unseenTexts[i];
+      return null;
+    },
+    key: function (id, qi, item) { return "u/" + id + "/" + qi + (item == null ? "" : "/" + item); },
+    isClosed: function (q) { return q.type === "choice" || q.type === "multi" || q.type === "tf"; },
+    // multi answers are saved as sorted option numbers, "0,2"
+    multiValue: function (indexes) {
+      return indexes.slice().sort(function (a, b) { return a - b; }).join(",");
+    },
+    started: function (u, store) {
+      return u.questions.some(function (q, qi) {
+        if (q.type === "tf") return q.items.some(function (it, i) { return store.get(Unseen.key(u.id, qi, i)) !== ""; });
+        return store.get(Unseen.key(u.id, qi)) !== "";
+      });
+    },
+    // -> { right, total, questions: [ null (typed) | { right: bool, answered: bool, items?: [bool|null] } ] }
+    // One point per choice, per multi (all or nothing) and per true/false sentence.
+    mark: function (u, store) {
+      var out = { right: 0, total: 0, questions: [] };
+      u.questions.forEach(function (q, qi) {
+        if (!Unseen.isClosed(q)) { out.questions.push(null); return; }
+        if (q.type === "tf") {
+          var items = q.items.map(function (it, i) {
+            var v = store.get(Unseen.key(u.id, qi, i));
+            out.total += 1;
+            if (v !== "T" && v !== "F") return null;
+            var ok = (v === "T") === it[1];
+            if (ok) out.right += 1;
+            return ok;
+          });
+          out.questions.push({ right: items.every(function (x) { return x === true; }), answered: items.every(function (x) { return x !== null; }), items: items });
+          return;
+        }
+        var val = store.get(Unseen.key(u.id, qi));
+        var want = q.type === "choice" ? String(q.answer) : Unseen.multiValue(q.answers);
+        out.total += 1;
+        if (val === want) out.right += 1;
+        out.questions.push({ right: val === want, answered: val !== "" });
+      });
+      return out;
+    }
+  };
+
+  // ------------------------------------------------------------------
   // Stats
   // ------------------------------------------------------------------
   var Stats = {
@@ -492,6 +691,7 @@
   return {
     CONFIG: CONFIG, Words: Words, pages: PAGES, byId: byId, Text: Text, Progress: Progress,
     Distractors: Distractors, Selector: Selector, Round: Round,
-    Storage: Storage, freshState: freshState, upgrade: upgrade, Stats: Stats, shuffle: shuffle
+    Storage: Storage, freshState: freshState, upgrade: upgrade, Stats: Stats, shuffle: shuffle,
+    Writing: Writing, WritingStore: WritingStore, Unseen: Unseen
   };
 });

@@ -481,3 +481,214 @@ test("storage: corrupt data is kept aside; a newer schema is never overwritten",
   assert.equal(st2.save(function (s) { s.coins = 0; }).ok, false);
   assert.equal(JSON.parse(b2.mem[CONFIG.STORAGE_KEY]).coins, 50);
 });
+
+// ---------------- Writing ----------------
+test("writing: points on the sheet add up to the test's 20, and 5 / 2 / 2 sentences", function () {
+  var p = CONFIG.WRITING_PARTS;
+  assert.equal(p.positive.points + p.negative.points + p.question.points, 20);
+  assert.deepEqual([p.positive.need, p.negative.need, p.question.need], [5, 2, 2]);
+});
+
+test("writing store: texts are saved under their own key and never touch the word progress", function () {
+  var b = memBackend();
+  var st = new Core.Storage(b); st.load(1);
+  st.save(function (s) { s.coins = 7; });
+  var before = b.mem[CONFIG.STORAGE_KEY];
+  var w = new Core.WritingStore(b).load();
+  assert.equal(w.get("unforgettable-day"), "");
+  assert.ok(w.set("unforgettable-day", "I went to Haifa.").ok);
+  assert.ok(w.set("new-experience", "I tried sushi.").ok);
+  assert.equal(b.mem[CONFIG.STORAGE_KEY], before);
+  var again = new Core.WritingStore(b).load();
+  assert.equal(again.get("unforgettable-day"), "I went to Haifa.");
+  assert.equal(again.get("new-experience"), "I tried sushi.");
+  // an emptied text is removed; the other stays
+  assert.ok(again.set("unforgettable-day", "").ok);
+  assert.deepEqual(JSON.parse(b.mem[CONFIG.WRITING_KEY]).texts, { "new-experience": "I tried sushi." });
+  // odd ids are plain data
+  assert.equal(again.get("constructor"), "");
+  assert.equal(again.get("__proto__"), "");
+});
+
+test("writing store: a text of a task that no longer exists is kept", function () {
+  var b = memBackend();
+  b.mem[CONFIG.WRITING_KEY] = JSON.stringify({ schema: 1, texts: { "old-task": "I was there.", "new-experience": "x y" } });
+  var w = new Core.WritingStore(b).load();
+  assert.ok(w.set("new-experience", "I tried sushi.").ok);
+  assert.equal(JSON.parse(b.mem[CONFIG.WRITING_KEY]).texts["old-task"], "I was there.");
+});
+
+test("writing store: a failed write changes nothing; a long text is cut at the limit", function () {
+  var b = memBackend();
+  var w = new Core.WritingStore(b).load();
+  w.set("new-experience", "I tried sushi.");
+  var real = b.setItem;
+  b.setItem = function () { throw new Error("full"); };
+  assert.equal(w.set("new-experience", "lost").ok, false);
+  assert.equal(w.get("new-experience"), "I tried sushi.");
+  b.setItem = real;
+  var long = new Array(CONFIG.WRITING_MAX_CHARS + 50).join("a");
+  assert.ok(w.set("new-experience", long).ok);
+  assert.equal(w.get("new-experience").length, CONFIG.WRITING_MAX_CHARS);
+});
+
+test("writing store: an unreadable saved value is copied aside before anything is written over it", function () {
+  ["not json {", JSON.stringify({ schema: 1, texts: ["a"] }), JSON.stringify({ schema: 1, texts: { a: 5, b: "kept text" } }), JSON.stringify("text")].forEach(function (bad) {
+    var b = memBackend();
+    b.mem[CONFIG.WRITING_KEY] = bad;
+    var w = new Core.WritingStore(b).load();
+    assert.equal(w.blocked, false);
+    assert.equal(b.mem[CONFIG.WRITING_KEY + ".corrupt"], bad);
+    assert.equal(b.mem[CONFIG.WRITING_KEY], bad, "load itself must not rewrite the value");
+    // the readable entries of a half-readable value are still shown
+    assert.equal(w.get("b"), bad.indexOf("kept text") !== -1 ? "kept text" : "");
+    assert.ok(w.set("new-experience", "I tried sushi.").ok);
+    assert.equal(new Core.WritingStore(b).load().get("b"), bad.indexOf("kept text") !== -1 ? "kept text" : "");
+  });
+  // a second, different incident gets its own copy
+  var b2 = memBackend();
+  b2.mem[CONFIG.WRITING_KEY + ".corrupt"] = "first";
+  b2.mem[CONFIG.WRITING_KEY] = "second {";
+  new Core.WritingStore(b2).load();
+  assert.equal(b2.mem[CONFIG.WRITING_KEY + ".corrupt"], "first");
+  assert.equal(b2.mem[CONFIG.WRITING_KEY + ".corrupt.2"], "second {");
+});
+
+test("writing store: when no copy can be made, or the value is from a newer version, saving is blocked", function () {
+  var b = memBackend();
+  b.mem[CONFIG.WRITING_KEY] = "broken {";
+  b.setItem = function () { throw new Error("full"); };
+  var w = new Core.WritingStore(b).load();
+  assert.equal(w.blocked, true);
+  assert.equal(w.set("new-experience", "x").ok, false);
+  assert.equal(b.mem[CONFIG.WRITING_KEY], "broken {");
+
+  var b2 = memBackend();
+  var newer = JSON.stringify({ schema: CONFIG.WRITING_SCHEMA + 1, texts: { a: "b" } });
+  b2.mem[CONFIG.WRITING_KEY] = newer;
+  var w2 = new Core.WritingStore(b2).load();
+  assert.equal(w2.blocked, true);
+  assert.equal(w2.set("a", "c").ok, false);
+  assert.equal(b2.mem[CONFIG.WRITING_KEY], newer);
+
+  var b3 = memBackend();
+  b3.getItem = function () { throw new Error("denied"); };
+  assert.equal(new Core.WritingStore(b3).load().blocked, true);
+});
+
+test("writing store: two open copies of the app do not erase each other's texts", function () {
+  var b = memBackend();
+  var one = new Core.WritingStore(b).load();
+  var two = new Core.WritingStore(b).load();
+  assert.ok(two.set("unforgettable-day", "I went to Haifa.").ok);
+  assert.ok(one.set("new-experience", "I tried sushi.").ok);
+  assert.deepEqual(JSON.parse(b.mem[CONFIG.WRITING_KEY]).texts, { "unforgettable-day": "I went to Haifa.", "new-experience": "I tried sushi." });
+  assert.equal(one.get("unforgettable-day"), "I went to Haifa.");
+  // the saved value turned unreadable behind our back: nothing is written over it
+  b.mem[CONFIG.WRITING_KEY] = "broken {";
+  assert.equal(one.set("new-experience", "x").ok, false);
+  assert.equal(b.mem[CONFIG.WRITING_KEY], "broken {");
+  // storage was emptied (not broken): the texts in memory are written back
+  delete b.mem[CONFIG.WRITING_KEY];
+  assert.ok(two.set("last-birthday", "We ate cake.").ok);
+  assert.equal(JSON.parse(b.mem[CONFIG.WRITING_KEY]).texts["unforgettable-day"], "I went to Haifa.");
+});
+
+// ---------------- Unseen ----------------
+function answerAll(u, store, right) {
+  u.questions.forEach(function (q, qi) {
+    if (q.type === "choice") store.set(Core.Unseen.key(u.id, qi), String(right ? q.answer : (q.answer + 1) % q.options.length));
+    if (q.type === "multi") store.set(Core.Unseen.key(u.id, qi), Core.Unseen.multiValue(right ? q.answers.slice().reverse() : [q.answers[0]]));
+    if (q.type === "tf") q.items.forEach(function (it, i) { store.set(Core.Unseen.key(u.id, qi, i), (it[1] === right) ? "T" : "F"); });
+  });
+}
+test("unseen: closed questions are marked; all right, all wrong, nothing answered", function () {
+  Core.Unseen.texts.forEach(function (u) {
+    var store = new Core.WritingStore(memBackend()).load();
+    assert.equal(Core.Unseen.started(u, store), false);
+    var none = Core.Unseen.mark(u, store);
+    assert.equal(none.right, 0);
+    assert.ok(none.total >= 5, u.id + ": too few closed points");
+    none.questions.forEach(function (r, qi) {
+      assert.equal(r === null, !Core.Unseen.isClosed(u.questions[qi]));
+      if (r) assert.equal(r.answered, false);
+    });
+    answerAll(u, store, true);
+    assert.equal(Core.Unseen.started(u, store), true);
+    var all = Core.Unseen.mark(u, store);
+    assert.equal(all.right, all.total, u.id);
+    assert.ok(all.questions.every(function (r) { return r === null || (r.right && r.answered); }));
+    answerAll(u, store, false);
+    var bad = Core.Unseen.mark(u, store);
+    assert.equal(bad.right, 0, u.id);
+    assert.ok(bad.questions.every(function (r) { return r === null || (!r.right && r.answered); }));
+  });
+});
+
+test("unseen: a half-answered true/false list scores only what is right, and answers of two texts do not mix", function () {
+  var u = Core.Unseen.text("true-story-a");
+  var store = new Core.WritingStore(memBackend()).load();
+  var qi = 0; // the true/false question
+  assert.equal(u.questions[qi].type, "tf");
+  store.set(Core.Unseen.key(u.id, qi, 0), "F"); // right
+  store.set(Core.Unseen.key(u.id, qi, 1), "F"); // wrong
+  var r = Core.Unseen.mark(u, store);
+  assert.equal(r.right, 1);
+  assert.deepEqual(r.questions[qi], { right: false, answered: false, items: [true, false, null, null] });
+  assert.equal(Core.Unseen.mark(Core.Unseen.text("true-story-b"), store).right, 0);
+  assert.equal(Core.Unseen.started(Core.Unseen.text("true-story-b"), store), false);
+  assert.equal(Core.Unseen.text("nope"), null);
+});
+
+test("unseen: parked - the switch is off in this release", function () {
+  assert.equal(CONFIG.UNSEEN_ENABLED, false);
+});
+
+test("writing: only Past Simple sentences are counted, as positive, negative or question", function () {
+  var c = Core.Writing.count;
+  assert.deepEqual(c(""), { positive: 0, negative: 0, question: 0 });
+  assert.deepEqual(c(null), { positive: 0, negative: 0, question: 0 });
+  assert.deepEqual(c("Hi Dana,\nI went to Eilat. We swam in the sea! It was great."), { positive: 3, negative: 0, question: 0 });
+  // iPad curly apostrophe, "did not", misspellings, was / were / could
+  assert.deepEqual(c("I didn’t see dolphins. We did not eat fish. He didnt come. It wasn't hot. They weren't late. I couldn't sleep. It was not fun. I did'nt go. He didn,t come. We dident eat."),
+    { positive: 0, negative: 10, question: 0 });
+  // a negative question is a question; "!?" too
+  assert.deepEqual(c("Did you have fun? Didn't you go?  What did you do!? Were you there? Was it fun?"), { positive: 0, negative: 0, question: 5 });
+  // sentences on separate lines without a full stop still count; one word does not
+  assert.deepEqual(c("I visited my aunt\nWe ate pizza\nOk.\nWent."), { positive: 2, negative: 0, question: 0 });
+  assert.deepEqual(c("We waited... Then we left."), { positive: 2, negative: 0, question: 0 });
+  assert.deepEqual(c("I did nothing. She was notable."), { positive: 2, negative: 0, question: 0 });
+});
+
+test("writing: greetings, sign-offs and present-tense sentences never make a part look complete", function () {
+  var c = Core.Writing.count;
+  var zero = { positive: 0, negative: 0, question: 0 };
+  assert.deepEqual(c("Hi Dana!\nDear Dana,\nHello Dana. Good bye!\nYour friend, Noa\nKisses, Noa\nSee you soon!\nLove, Noa\nWrite back soon!"), zero);
+  assert.deepEqual(c("How are you? I am fine. Thank you for your message! I don't like fish. Do you like it? I can't swim. I need a bed. It is red."), zero);
+  // the reviewer's letter: two real past sentences, not seven
+  assert.deepEqual(c("Hi Dana!\nHow are you? I am fine. Thank you for your message!\nI went to Eilat. We swam.\nGood bye!\nYour friend, Noa\nKisses, Noa"),
+    { positive: 2, negative: 0, question: 0 });
+  // prices, times and one-letter words do not split or swallow sentences
+  assert.deepEqual(c("It cost 5.50 shekels. We ate at 8:30 p.m. and left\u2026 Then we went home."), { positive: 3, negative: 0, question: 0 });
+  assert.deepEqual(c("I got an A. My mom was happy."), { positive: 2, negative: 0, question: 0 });
+  assert.deepEqual(c("From there we walked. Dear grandma came too."), { positive: 2, negative: 0, question: 0 });
+});
+
+test("writing store: a value saved by a newer version is never written over, whatever its shape", function () {
+  [{ schema: 2, items: [1] }, { schema: 2, texts: { a: "b" } }, { schema: 9 }].forEach(function (v) {
+    var b = memBackend();
+    var newer = JSON.stringify(v);
+    b.mem[CONFIG.WRITING_KEY] = newer;
+    var w = new Core.WritingStore(b).load();
+    assert.equal(w.blocked, true);
+    assert.equal(w.set("a", "c").ok, false);
+    assert.equal(b.mem[CONFIG.WRITING_KEY], newer);
+    assert.equal(b.mem[CONFIG.WRITING_KEY + ".corrupt"], undefined);
+  });
+  // ...also when it appears while the app is open
+  var b2 = memBackend();
+  var w2 = new Core.WritingStore(b2).load();
+  b2.mem[CONFIG.WRITING_KEY] = JSON.stringify({ schema: 2, items: [] });
+  assert.equal(w2.set("a", "c").ok, false);
+  assert.equal(b2.mem[CONFIG.WRITING_KEY], JSON.stringify({ schema: 2, items: [] }));
+});

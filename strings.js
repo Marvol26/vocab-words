@@ -100,6 +100,112 @@ window.VocabText = (function () {
       versionLabel: function (v) { return "גרסה " + bdi(v); }
     },
 
+    writing: {
+      homeBtn: "כתיבה ✍️",
+      title: "משימות כתיבה ✍️",
+      intro: "בחרי משימה, כתבי הודעה באנגלית, ובסוף העתיקי אותה לבדיקה",
+      started: "התחלת ✏️",
+      taskNumber: function (n) { return "משימה " + bdi(n); },
+      tense: "Write complete sentences using the Past Simple tense:",
+      reminder: "Pay attention to correct spelling, irregular verbs, and punctuation.",
+      partNames: { positive: "positive sentences (+)", negative: "negative sentences (-)", question: "questions (?)" },
+      partNeed: { 2: "TWO", 5: "FIVE" },
+      points: function (n) { return n + " points"; },
+      counter: function (have, need) { return bdi(have + " / " + need); },
+      heHelp: "עזרה בעברית",
+      placeholder: "Write your message here...",
+      countNote: "נספרים רק משפטים בזמן עבר (Past Simple), ובערך. את הבדיקה האמיתית עושה Claude",
+      copyBtn: "העתיקי לבדיקה 📋",
+      copied: "הועתק! עכשיו פתחי את Claude, הדביקי ושלחי",
+      copyManual: "ההעתקה לא הצליחה. סמני את כל הטקסט כאן והעתיקי אותו:",
+      emptyNote: "כתבי קודם את ההודעה",
+      blocked: "לא הצלחנו לקרוא את הטקסטים השמורים, ולכן אי אפשר לשמור כאן כרגע",
+      saved: "נשמר במכשיר ✓",
+      notSaved: "⚠️ הטקסט לא נשמר! העתיקי אותו למקום אחר לפני שאת יוצאת מהמסך",
+      listBtn: "לכל המשימות",
+      homeBtn2: "למסך הבית",
+      // What is copied: her text with a ready marking request for Claude.
+      checkRequest: function (task, parts, keys, text) {
+        var P = T.writing;
+        var lines = [
+          "Please check my English writing task. I am an 8th-grade pupil in Israel (a girl) and English is my second language.",
+          "Answer in simple Hebrew, in the feminine form, and keep every English sentence in English.",
+          "",
+          "THE TASK: " + task.title,
+          task.prompt,
+          P.tense
+        ];
+        keys.forEach(function (k) {
+          lines.push("- " + (P.partNeed[parts[k].need] || parts[k].need) + " " + P.partNames[k] + ": " + task[k] + " (" + P.points(parts[k].points) + ")");
+        });
+        var total = keys.reduce(function (sum, k) { return sum + parts[k].points; }, 0);
+        lines.push(
+          P.reminder,
+          "",
+          "WHAT I ASK YOU TO DO:",
+          "1. Give me points for each of the three parts and a total out of " + total + ".",
+          "2. For every sentence with a mistake: quote my sentence, show the corrected sentence, and explain the mistake in one short line (spelling, irregular verb, word order, punctuation).",
+          "3. Tell me what I did well.",
+          "4. Do not write the message for me. Finish with one tip for next time.",
+          "",
+          "MY TEXT:",
+          text
+        );
+        return lines.join("\n");
+      }
+    },
+
+    unseen: {
+      homeBtn: "הבנת הנקרא 📖",
+      title: "הבנת הנקרא (Unseen) 📖",
+      intro: "בחרי טקסט, קראי אותו וענִי על השאלות. בסוף בדקי את התשובות",
+      started: "התחלת ✏️",
+      bookHeading: "מהחוברת: שאלות חדשות על הטקסטים שלמדתם",
+      extraHeading: "תרגול נוסף: טקסטים חדשים",
+      setLabel: function (page, set) { return "עמוד " + bdi(page) + " · תרגול " + bdi(set); },
+      readInBook: function (page) { return "📖 קראי את הטקסט בחוברת העבודה, עמוד " + bdi(page) + ", ואז עני על השאלות כאן"; },
+      instruction: { story: "Read the story and answer the questions that follow.", article: "Read the article and answer the questions that follow." },
+      choiceLabel: "Circle the correct answer.",
+      completeLabel: "Complete the sentence.",
+      openLabel: "Answer the question.",
+      thinkLabel: "WHAT DO YOU THINK?",
+      answerPlaceholder: "Write your answer here...",
+      trueBtn: "T",
+      falseBtn: "F",
+      checkBtn: "בדקי את התשובות ✔️",
+      score: function (r, t) { return "בשאלות הסגורות: " + bdi(r + " / " + t) + " נכון"; },
+      scoreNote: "את התשובות שכתבת במילים בודק Claude",
+      missing: "יש שאלות שעוד לא ענית עליהן",
+      copyBtn: "העתיקי לבדיקה 📋",
+      listBtn: "לכל הטקסטים",
+      // What is copied: the text, the questions, her answers and the answer key.
+      checkRequest: function (u, rows) {
+        var hasText = u.text.length > 0;
+        var lines = [
+          "Please check my English reading-comprehension (unseen) practice. I am an 8th-grade pupil in Israel (a girl) and English is my second language.",
+          "Answer in simple Hebrew, in the feminine form, and keep every English sentence in English.",
+          "",
+          "THE TEXT: " + u.title
+        ].concat(hasText ? u.text : ["(The text is in my workbook, page " + u.page + ", and is not included here. Please mark by the answer key below.)"],
+          ["", "THE QUESTIONS, MY ANSWERS AND THE ANSWER KEY:"]);
+        rows.forEach(function (r, i) {
+          lines.push("", (i + 1) + ". " + r.q);
+          r.lines.forEach(function (l) { lines.push("   " + l); });
+        });
+        lines.push(
+          "",
+          "WHAT I ASK YOU TO DO:",
+          hasText
+            ? "1. Closed questions (circle, true / false): for each wrong answer, show me the sentence in the text that gives the right answer."
+            : "1. Closed questions (circle, true / false): tell me which answers are wrong, and tell me to look for the right answer in the text again.",
+          "2. Typed answers: tell me if the content is right (other words than the model answer are fine if the meaning is the same), then correct my English mistakes: quote my answer, show the corrected answer, and explain in one short line.",
+          "3. Opinion question: any sensible answer is right; correct only the English.",
+          "4. Give me a mark out of 100 and finish with one tip for next time."
+        );
+        return lines.join("\n");
+      }
+    },
+
     misc: {
       updateAvailable: "יש גרסה חדשה!",
       reloadBtn: "לעדכן"

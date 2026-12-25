@@ -116,5 +116,38 @@
   .toggle input { width: 1.4rem; height: 1.4rem; }
   .toggle.off { opacity: 0.45; }
   .toggle select { font: inherit; padding: 0.3rem 0.5rem; border-radius: 0.5rem; }
+  /* Writing */
+  .tasks { display: flex; flex-direction: column; gap: 0.6rem; width: min(92vw, 640px); }
+  button.task { background: #fff; color: var(--text); border: 3px solid #E4E8F0; text-align: start; display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; }
+  button.task .num { color: var(--muted); font-size: 0.9rem; }
+  .card.writing { width: min(94vw, 720px); display: flex; flex-direction: column; gap: 0.8rem; text-align: start; }
+  .card.writing .sheet { direction: ltr; text-align: left; line-height: 1.5; }
+  .card.writing .sheet h3 { margin: 0 0 0.3rem; }
+  .card.writing .sheet p { margin: 0.3rem 0; }
+  .card.writing ul.parts { list-style: none; padding: 0; margin: 0.3rem 0; display: flex; flex-direction: column; gap: 0.5rem; }
+  .card.writing ul.parts li { border-inline-start: 4px solid #E4E8F0; padding-inline-start: 0.6rem; }
+  .card.writing ul.parts li.full { border-color: var(--correct); }
+  .card.writing .count { font-weight: bold; white-space: nowrap; }
+  .card.writing li.full .count::after { content: " ✓"; }
+  .card.writing textarea { font-family: inherit; font-size: 1.15rem; line-height: 1.5; width: 100%; min-height: 14rem; padding: 0.8rem; border-radius: 16px; border: 3px solid #E4E8F0; direction: ltr; text-align: left; resize: vertical; }
+  .card.writing textarea#copy-manual { min-height: 8rem; font-size: 1rem; }
+  .card.writing textarea.short { min-height: 4.5rem; }
+  .save-status { font-size: 0.95rem; color: var(--muted); min-height: 1.3rem; }
+  .save-status.bad { color: #b3261e; font-weight: bold; }
+  .card.writing .sheet p.sub { font-weight: bold; margin-top: 0.8rem; }
+  .card.writing .glossary { direction: ltr; text-align: left; color: var(--muted); font-size: 0.95rem; }
+  .card.writing .q { direction: ltr; text-align: left; border-top: 1px solid #F0F2F7; padding-top: 0.7rem; display: flex; flex-direction: column; gap: 0.45rem; }
+  .card.writing .q .qhead { font-weight: bold; }
+  .card.writing .q label.opt { display: flex; gap: 0.6rem; align-items: center; font-size: 1.05rem; padding: 0.25rem 0; }
+  .card.writing .q label.opt input { width: 1.3rem; height: 1.3rem; flex: none; }
+  .card.writing .q .tf-row { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; }
+  .card.writing .q .tf-row .tf-btns { display: flex; gap: 0.35rem; flex: none; align-items: center; }
+  .card.writing .q button.tf { background: #fff; color: var(--text); border: 3px solid #E4E8F0; padding: 0.3rem 0.8rem; font-size: 1rem; }
+  .card.writing .q button.tf.on { border-color: var(--primary); background: #EEF2FF; font-weight: bold; }
+  .card.writing .q .verdict { font-weight: bold; min-width: 1.2rem; }
+  .card.writing .q .verdict.ok { color: #1f9d57; }
+  .card.writing .q .verdict.no { color: #b3261e; }
+  .card.writing .q.think .qhead { color: #1f9d57; }
+  .card.writing details summary { cursor: pointer; color: var(--muted); }
   details.reset { min-width: min(88vw, 420px); }
   details.reset input { font-family: inherit; font-size: 1rem; padding: 0.4rem 0.6rem; border-radius: 10px; border: 2px solid #E4E8F0; }

@@ -64,3 +64,81 @@ test("words sharing a Hebrew translation are exactly the known pairs (so an edit
     "לטפל: take-care-of + treat"
   ]);
 });
+
+test("writing tasks: the two school tasks plus at least five more, ids fixed and unique, every field filled", function () {
+  var tasks = Words.writing;
+  assert.ok(tasks.length >= 7, "expected the 2 school tasks and at least 5 more");
+  assert.deepEqual(tasks.slice(0, 2).map(function (t) { return t.id; }), ["unforgettable-day", "new-experience"]);
+  var ids = {};
+  tasks.forEach(function (t) {
+    assert.match(t.id, /^[a-z]+(-[a-z]+)*$/, "bad id " + t.id);
+    assert.ok(!ids[t.id], "duplicate id " + t.id);
+    ids[t.id] = true;
+    ["title", "prompt", "positive", "negative", "question", "he"].forEach(function (f) {
+      assert.ok(typeof t[f] === "string" && t[f].trim() === t[f] && t[f].length > 3, t.id + ": bad " + f);
+    });
+    assert.ok(!/[\u0590-\u05FF]/.test(t.title + t.prompt + t.positive + t.negative + t.question), t.id + ": Hebrew in the English text");
+    assert.ok(/[\u0590-\u05FF]/.test(t.he), t.id + ": no Hebrew help");
+  });
+  assert.equal(Core.Writing.tasks.length, tasks.length);
+  assert.equal(Core.Writing.task("new-experience").title, "A New Experience");
+  assert.equal(Core.Writing.task("nope"), null);
+});
+
+test("unseen sets: six on the workbook texts (no copied text) and at least five new texts, every question complete", function () {
+  var all = Words.unseens;
+  assert.equal(Core.Unseen.texts.length, all.length, "a set was filtered out as malformed");
+  var book = all.filter(function (u) { return u.page; });
+  var extra = all.filter(function (u) { return !u.page; });
+  assert.equal(book.length, 6);
+  assert.ok(extra.length >= 5);
+  var ids = {};
+  all.forEach(function (u) {
+    assert.match(u.id, /^[a-z]+(-[a-z]+)*$/, "bad id " + u.id);
+    assert.ok(!ids[u.id], "duplicate id " + u.id);
+    ids[u.id] = true;
+    assert.ok(u.kind === "story" || u.kind === "article", u.id);
+    if (u.page) {
+      // the publisher's text must never be pasted into this public app
+      assert.deepEqual(u.text, [], u.id + ": a workbook set must not carry the text");
+      assert.ok(u.page >= 58 && u.page <= 63 && (u.set === 1 || u.set === 2), u.id);
+    } else {
+      var words = u.text.join(" ").split(/\s+/).length;
+      assert.ok(words >= 150 && words <= 260, u.id + ": " + words + " words");
+      assert.ok(u.glossary.length >= 3, u.id);
+      u.glossary.forEach(function (g) {
+        assert.ok(u.text.join(" ").toLowerCase().indexOf(g[0].toLowerCase()) !== -1, u.id + ": glossary word not in the text: " + g[0]);
+        assert.ok(/[\u0590-\u05FF]/.test(g[1]), u.id + ": no Hebrew for " + g[0]);
+      });
+    }
+    assert.ok(u.questions.length >= 5, u.id);
+    assert.equal(u.questions[u.questions.length - 1].type, "think", u.id + ": the opinion question comes last");
+    var types = {};
+    u.questions.forEach(function (q, qi) {
+      var where = u.id + " q" + (qi + 1);
+      types[q.type] = true;
+      assert.ok(typeof q.q === "string" && q.q.length > 5 && !/[\u0590-\u05FF]/.test(q.q), where);
+      if (q.type === "choice") {
+        assert.equal(q.options.length, 4, where);
+        assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4, where);
+      } else if (q.type === "multi") {
+        assert.equal(q.options.length, 5, where);
+        assert.equal(q.answers.length, 2, where);
+        assert.ok(q.answers[0] !== q.answers[1] && q.answers.every(function (a) { return Number.isInteger(a) && a >= 0 && a < 5; }), where);
+        assert.match(q.q, /TWO/, where);
+      } else if (q.type === "tf") {
+        assert.equal(q.items.length, 4, where);
+        q.items.forEach(function (it) { assert.ok(typeof it[0] === "string" && typeof it[1] === "boolean", where); });
+        var trues = q.items.filter(function (it) { return it[1]; }).length;
+        assert.ok(trues >= 1 && trues <= 3, where + ": all true or all false gives the answer away");
+      } else if (q.type === "open" || q.type === "complete") {
+        assert.ok(typeof q.key === "string" && q.key.length > 3, where + ": no model answer");
+        if (q.type === "complete") assert.match(q.q, /\.\.\.$/, where);
+      } else {
+        assert.equal(q.type, "think", where);
+      }
+      if (q.options) assert.equal(new Set(q.options).size, q.options.length, where + ": repeated option");
+    });
+    assert.ok((types.choice || types.multi) && types.tf && (types.open || types.complete), u.id + ": needs closed and typed questions");
+  });
+});
