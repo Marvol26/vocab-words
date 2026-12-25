@@ -13,6 +13,13 @@ pages existed, starts. Never delete a word or a page to "hide" it:
 `upgrade()` drops the saved progress of any word that is no longer in the list.
 To add a page: add a `PAGE3` array, add it to `PAGES`, set `CURRENT_PAGE`.
 
+## Published
+
+- Live app: https://marvol26.github.io/vocab-words/ (GitHub Pages, deploys from
+  `main` of https://github.com/Marvol26/vocab-words on push).
+- To check what is live: fetch `sw.js` there and compare its `APP_VERSION` /
+  `RELEASE` lines with the local `sw.js`.
+
 ## Files
 
 - `words.js` — the content: `[en, [he...], pos, marked]` rows per page, plus `FAMILIES`
