@@ -28,9 +28,11 @@ shown as options against each other, and a typed answer with either one counts a
 
 # Page 2 (REVIEW "NEW WORDS", added 2026-12-25)
 
-Only three words had a handwritten translation (everyday, experience, expert). The other 83
-translations are mine, so please read the list once in the app ("המילים שלי") or in `words.js`.
-These are the ones where I made a choice:
+**Checked by Marat on 2026-12-25: all 86 translations are fine, and the printed list ends at
+"website" (nothing is missing).**
+
+Only three words had a handwritten translation (everyday, experience, expert); the other 83
+were written by Claude. These are the ones where a choice was made:
 
 | Word | On the page | In the app | Why |
 |---|---|---|---|
@@ -49,5 +51,3 @@ These are the ones where I made a choice:
 | capital | — | עיר בירה | could also be הון or אות גדולה |
 | pick up | — | להרים / לבוא לקחת | not לאסוף, so it doesn't mix with collect / gather from page 1 |
 | false / incorrect | — | לא נכון / שקרי · שגוי / לא נכון | share "לא נכון": never options against each other, either typed answer counts |
-
-The photo ended at "website". If the printed list continues below it, those words are missing.
