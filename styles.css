@@ -114,5 +114,7 @@
   .card.settings { display: flex; flex-direction: column; gap: 0.9rem; text-align: start; min-width: min(88vw, 420px); }
   .toggle { display: flex; gap: 0.6rem; align-items: center; font-size: 1.1rem; }
   .toggle input { width: 1.4rem; height: 1.4rem; }
+  .toggle.off { opacity: 0.45; }
+  .toggle select { font: inherit; padding: 0.3rem 0.5rem; border-radius: 0.5rem; }
   details.reset { min-width: min(88vw, 420px); }
   details.reset input { font-family: inherit; font-size: 1rem; padding: 0.4rem 0.6rem; border-radius: 10px; border: 2px solid #E4E8F0; }

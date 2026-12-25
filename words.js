@@ -1,5 +1,8 @@
 "use strict";
-// Word list — transcribed from the "NEW WORDS" page (English/IMG_3142.JPG).
+// Word lists — one per "NEW WORDS" page. PAGE1: English/IMG_3142.JPG (87 words,
+// 53 highlighted). PAGE2: the REVIEW "NEW WORDS" page added 2026-12-25 (86 words,
+// none highlighted). The app practises one page at a time (settings.page);
+// CURRENT_PAGE is the one a new or updated install starts on.
 // Content, not UI text: edit freely, then run `npm test` (tests/words.test.js
 // checks every id/gloss/family/avoid reference) and `node tools/bump-version.js`.
 //
@@ -8,7 +11,9 @@
 // wrong options), marked (highlighted orange on the page), and an optional 5th
 // field: a fixed id. Progress is stored by id, and the id is derived from `en`,
 // so when respelling a word that has progress, keep its old id as the 5th field
-// (e.g. ["directions", [...], "n", true, "direction"]).
+// (e.g. ["directions", [...], "n", true, "direction"]). An optional 6th field
+// lists other English spellings accepted as a typed answer (use null for the
+// 5th when there is no fixed id): ["stomach ache", [...], "n", false, null, ["stomachache"]].
 //
 // FAMILIES: look-alike words, offered as wrong options for each other — this is
 // what makes multiple choice real practice (excited vs exciting).
@@ -18,7 +23,7 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.VocabWords = factory();
 })(typeof self !== "undefined" ? self : this, function () {
-  var W = [
+  var PAGE1 = [
     ["add", ["להוסיף"], "v", false],
     ["adjust", ["להסתגל", "לכוונן"], "v", true],
     ["admire", ["להעריץ"], "v", true],
@@ -108,6 +113,98 @@
     ["variety", ["מגוון"], "n", false]
   ];
 
+  var PAGE2 = [
+    ["a shame", ["חבל"], "phr", false, null, ["shame"]],
+    ["achievement", ["הישג"], "n", false],
+    ["adequate", ["הולם", "מספיק טוב"], "adj", false],
+    ["advertisement", ["פרסומת"], "n", false],
+    ["agree", ["להסכים"], "v", false],
+    ["assume", ["להניח"], "v", false],
+    ["be unable to", ["לא להיות מסוגל ל..."], "phr", false],
+    ["be wrong", ["לטעות"], "phr", false],
+    ["bill", ["חשבון (לתשלום)"], "n", false],
+    ["blind", ["עיוור"], "adj", false],
+    ["brave", ["אמיץ"], "adj", false],
+    ["breathe", ["לנשום"], "v", false],
+    ["can't wait", ["מחכה בקוצר רוח", "לא יכול לחכות"], "phr", false, "cant-wait"],
+    ["capital", ["עיר בירה"], "n", false],
+    ["carrot", ["גזר"], "n", false],
+    ["charge", ["לגבות תשלום", "להטעין"], "v", false],
+    ["clear", ["ברור"], "adj", false],
+    ["Congratulations!", ["מזל טוב", "ברכות"], "phr", false, "congratulations"],
+    ["contract", ["חוזה"], "n", false],
+    ["convince", ["לשכנע"], "v", false],
+    ["credit card", ["כרטיס אשראי"], "n", false],
+    ["deal", ["עסקה"], "n", false],
+    ["department store", ["חנות כלבו"], "n", false],
+    ["design", ["עיצוב", "לעצב"], "n", false],
+    ["despite", ["למרות"], "phr", false],
+    ["digital", ["דיגיטלי"], "adj", false],
+    ["engineer", ["מהנדס"], "n", false],
+    ["enormous", ["עצום", "ענקי"], "adj", false],
+    ["essential", ["חיוני", "הכרחי"], "adj", false],
+    ["everyday", ["יומיומי", "בכל יום"], "adj", false, null, ["every day"]],
+    ["experience", ["ניסיון", "חוויה"], "n", false],
+    ["expert", ["מומחה"], "n", false],
+    ["extremely", ["באופן קיצוני", "מאוד"], "adv", false],
+    ["false", ["לא נכון", "שקרי"], "adj", false],
+    ["fee", ["תשלום", "עמלה"], "n", false],
+    ["flag", ["דגל"], "n", false],
+    ["get back", ["לחזור", "לקבל בחזרה"], "phr", false],
+    ["global warming", ["התחממות גלובלית"], "n", false],
+    ["glove", ["כפפה"], "n", false],
+    ["hi-tech company", ["חברת הייטק"], "n", false, null, ["high-tech company", "hitech company", "hightech company"]],
+    ["horrible", ["נורא", "איום"], "adj", false],
+    ["human being", ["בן אדם"], "n", false],
+    ["in fact", ["למעשה", "בעצם"], "phr", false],
+    ["in time", ["בזמן"], "phr", false],
+    ["incorrect", ["שגוי", "לא נכון"], "adj", false],
+    ["insect", ["חרק"], "n", false],
+    ["invention", ["המצאה"], "n", false],
+    ["iron", ["ברזל", "מגהץ"], "n", false],
+    ["lie", ["לשקר", "לשכב"], "v", false],
+    ["literature", ["ספרות"], "n", false],
+    ["lucky", ["בר מזל"], "adj", false],
+    ["miss a chance", ["לפספס הזדמנות", "להחמיץ הזדמנות"], "phr", false],
+    ["natural", ["טבעי"], "adj", false],
+    ["occur", ["לקרות", "להתרחש"], "v", false],
+    ["offer", ["להציע", "הצעה"], "v", false],
+    ["operate", ["להפעיל", "לנתח"], "v", false],
+    ["originally", ["במקור"], "adv", false],
+    ["pick up", ["להרים", "לבוא לקחת"], "phr", false],
+    ["plenty of", ["הרבה", "שפע של"], "phr", false],
+    ["positive", ["חיובי"], "adj", false],
+    ["quite a few", ["לא מעט", "די הרבה"], "phr", false],
+    ["refuse", ["לסרב"], "v", false],
+    ["regular", ["רגיל", "קבוע"], "adj", false],
+    ["roll", ["לגלגל", "להתגלגל"], "v", false],
+    ["secret", ["סוד"], "n", false],
+    ["sense", ["חוש", "תחושה"], "n", false],
+    ["series", ["סדרה"], "n", false],
+    ["shop", ["חנות"], "n", false],
+    ["shop assistant", ["מוכר בחנות", "זבן"], "n", false],
+    ["shopping mall", ["קניון"], "n", false],
+    ["so", ["לכן", "כל כך"], "adv", false],
+    ["social media", ["מדיה חברתית"], "n", false],
+    ["social network", ["רשת חברתית"], "n", false],
+    ["solve", ["לפתור"], "v", false],
+    ["somehow", ["איכשהו"], "adv", false],
+    ["source", ["מקור"], "n", false],
+    ["step", ["צעד", "שלב"], "n", false],
+    ["stomach ache", ["כאב בטן"], "n", false, null, ["stomachache"]],
+    ["such as", ["כגון", "כמו"], "phr", false],
+    ["surprise", ["הפתעה"], "n", false],
+    ["tear", ["דמעה", "לקרוע"], "n", false],
+    ["technology", ["טכנולוגיה"], "n", false],
+    ["title", ["כותרת", "תואר"], "n", false],
+    ["traffic light", ["רמזור"], "n", false],
+    ["unkind", ["לא נחמד", "לא אדיב"], "adj", false],
+    ["website", ["אתר אינטרנט"], "n", false]
+  ];
+
+  var PAGES = [[1, PAGE1], [2, PAGE2]];
+  var CURRENT_PAGE = 2;
+
   var FAMILIES = [
     ["excited", "exciting"],
     ["tradition", "traditional"],
@@ -121,7 +218,21 @@
     ["capable", "careless"],
     ["cause", "chance"],
     ["download", "downtown"],
-    ["possibly", "polite", "practical"]
+    ["possibly", "polite", "practical"],
+    // page 2
+    ["shop", "shop assistant", "shopping mall"],
+    ["in fact", "in time"],
+    ["incorrect", "insect", "invention"],
+    ["experience", "expert", "extremely"],
+    ["contract", "convince"],
+    ["be unable to", "be wrong"],
+    ["false", "fee", "flag"],
+    ["solve", "somehow", "source"],
+    ["tear", "technology"],
+    ["engineer", "enormous", "essential"],
+    ["capital", "carrot", "charge"],
+    ["secret", "sense", "series"],
+    ["deal", "design", "despite"]
   ];
 
   var AVOID = [
@@ -133,13 +244,38 @@
     ["check", "make sure"],
     ["kind", "gentle"],
     ["calm", "take it easy"],
-    ["gentle", "soft"]
+    ["gentle", "soft"],
+    // page 2
+    ["false", "incorrect"],
+    ["social media", "social network"],
+    ["bill", "charge"],
+    ["bill", "fee"],
+    ["fee", "charge"],
+    ["plenty of", "quite a few"],
+    ["shop", "department store"],
+    ["everyday", "regular"],
+    ["unkind", "unpleasant"],
+    ["horrible", "unpleasant"],
+    ["enormous", "major"],
+    ["essential", "major"],
+    ["extremely", "quite"],
+    ["be wrong", "incorrect"],
+    ["be wrong", "false"],
+    ["lie", "false"],
+    ["source", "originally"],
+    ["kind", "unkind"],
+    ["chance", "miss a chance"],
+    ["capable", "be unable to"],
+    ["get back", "pick up"]
   ];
 
   function idOf(en) { return en.replace(/\s+/g, "-"); }
 
-  var list = W.map(function (w) {
-    return { id: w[4] || idOf(w[0]), en: w[0], he: w[1], pos: w[2], marked: w[3] };
+  var list = [];
+  PAGES.forEach(function (pg) {
+    pg[1].forEach(function (w) {
+      list.push({ id: w[4] || idOf(w[0]), en: w[0], he: w[1], pos: w[2], marked: w[3], page: pg[0], alt: w[5] || [] });
+    });
   });
 
   // Groups name words by their English, resolved through the list so a fixed id
@@ -151,6 +287,8 @@
 
   return {
     list: list,
+    pages: PAGES.map(function (pg) { return pg[0]; }),
+    currentPage: CURRENT_PAGE,
     families: FAMILIES.map(function (f) { return f.map(idByEn); }),
     avoid: AVOID.map(function (p) { return p.map(idByEn); }),
     idOf: idOf

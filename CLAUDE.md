@@ -2,12 +2,20 @@
 
 Hebrew-UI English-vocabulary PWA for the same child as `../math` (feminine Hebrew
 forms). Built in the math app's style: static files, no build step, no backend,
-no runtime dependencies. Words come from the "NEW WORDS" page photo
-(`../English/IMG_3142.JPG`): 87 words, 53 highlighted orange.
+no runtime dependencies. Words come from "NEW WORDS" page photos, one list per
+page: page 1 (`../IMG_3142.JPG`) has 87 words, 53 highlighted orange; page 2
+(REVIEW page, added 2026-12-25) has 86 words, none highlighted.
+
+**Pages.** Every word has a `page`. The app practises one page at a time
+(`settings.page`: a page number, or 0 for all pages; chosen in Settings).
+`CURRENT_PAGE` in `words.js` is where a new install, or a save from before
+pages existed, starts. Never delete a word or a page to "hide" it:
+`upgrade()` drops the saved progress of any word that is no longer in the list.
+To add a page: add a `PAGE3` array, add it to `PAGES`, set `CURRENT_PAGE`.
 
 ## Files
 
-- `words.js` — the content: `[en, [he...], pos, marked]` rows, plus `FAMILIES`
+- `words.js` — the content: `[en, [he...], pos, marked]` rows per page, plus `FAMILIES`
   (look-alikes offered as wrong options for each other) and `AVOID` (same
   meaning — never offered against each other). UMD (`window.VocabWords`).
 - `core.js` — pure logic, no DOM, UMD (`window.VocabCore`). Sections: `CONFIG`

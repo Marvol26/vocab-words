@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  var APP_VERSION = "0.1.2";
+  var APP_VERSION = "0.2.0";
   var Core = window.VocabCore;
   var CONFIG = Core.CONFIG;
   var T = window.VocabText.T;
@@ -156,7 +156,8 @@
   // ------------------------------------------------------------------
   Screens.home = function () {
     var state = S();
-    var c = Core.Stats.counts(state, state.settings.onlyMarked);
+    var c = Core.Stats.counts(state);
+    var page = Core.Selector.page(state.settings);
     var showInstall = !isStandaloneDisplay() && /iPad|iPhone|iPod/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent);
     render(
       '<div class="screen" data-screen="home">' +
@@ -165,7 +166,8 @@
         '<div class="coin-pill">🪙 ' + bdi(state.coins) + "</div>" +
         '<div class="progress-line">' + (c.mastered === c.total ? T.home.allDone : T.home.progress(c)) + "</div>" +
         '<div class="bar" aria-hidden="true"><span class="bar-known" style="width:' + pct(c.known + c.mastered, c.total) + '%"></span></div>' +
-        (state.settings.onlyMarked ? '<div class="muted">' + T.home.onlyMarkedNote + "</div>" : "") +
+        '<div class="muted">' + T.home.pageNote(page) + "</div>" +
+        (Core.Selector.markedOnly(state.settings) ? '<div class="muted">' + T.home.onlyMarkedNote + "</div>" : "") +
         '<div><button class="big" data-action="play">' + (state.active ? T.home.resumeCta : T.home.startCta) + "</button></div>" +
         '<div class="row">' +
           '<button class="secondary" data-action="nav-cards">' + T.home.cardsBtn + "</button>" +
@@ -389,7 +391,9 @@
   Screens.cards = function () {
     var state = S();
     var pool = Core.Selector.pool(state.settings);
-    if (!App.cards.order || App.cards.order.length !== pool.length) {
+    var poolKey = Core.Selector.page(state.settings) + "|" + Core.Selector.markedOnly(state.settings) + "|" + pool.length;
+    if (!App.cards.order || App.cards.poolKey !== poolKey) {
+      App.cards.poolKey = poolKey;
       App.cards.order = pool.map(function (w) { return w.id; });
       App.cards.idx = 0;
       App.cards.flipped = false;
@@ -461,13 +465,22 @@
   var TOGGLES = ["markedFirst", "onlyMarked", "typing", "speech", "sound"];
   Screens.settings = function () {
     var st = S().settings;
+    // The two "marked" toggles mean nothing on a page with no highlighted words.
+    var hasMarked = Core.Selector.pageWords(st).some(function (w) { return w.marked; });
     var toggles = TOGGLES.map(function (k) {
-      return '<label class="toggle"><input type="checkbox" data-setting="' + k + '"' + (st[k] ? " checked" : "") + " /> " + T.settings[k] + "</label>";
+      var off = !hasMarked && (k === "markedFirst" || k === "onlyMarked");
+      return '<label class="toggle' + (off ? " off" : "") + '"><input type="checkbox" data-setting="' + k + '"' + (st[k] ? " checked" : "") + (off ? " disabled" : "") + " /> " + T.settings[k] + "</label>";
+    }).join("") + (hasMarked ? "" : '<div class="muted">' + T.settings.noMarkedNote + "</div>");
+    var curPage = Core.Selector.page(st);
+    var pageOptions = Core.pages.concat([0]).map(function (p) {
+      var n = Core.Selector.pageWords({ page: p }).length;
+      return '<option value="' + p + '"' + (p === curPage ? " selected" : "") + ">" + T.settings.pageOption(p, n) + "</option>";
     }).join("");
+    var pagePicker = '<label class="toggle">' + T.settings.pageLabel + ' <select id="page-select">' + pageOptions + "</select></label>";
     render(
       '<div class="screen" data-screen="settings">' +
         "<h2>" + T.settings.title + "</h2>" +
-        '<div class="card settings">' + toggles + "</div>" +
+        '<div class="card settings">' + pagePicker + toggles + "</div>" +
         '<button class="secondary" data-action="home">' + T.settings.homeBtn + "</button>" +
         '<details class="card reset"><summary>' + T.settings.resetBtn + "</summary>" +
           "<p>" + T.settings.resetConfirm + "</p>" +
@@ -486,9 +499,29 @@
         if (!save(function (s) { s.settings[k] = v; }).ok) ev.currentTarget.checked = !v;
       });
     }
+    document.getElementById("page-select").addEventListener("change", function (ev) {
+      var sel = ev.currentTarget;
+      var p = Number(sel.value);
+      // An unfinished round from another page is dropped (Round.setPage) — ask first.
+      if (!Core.Round.wouldDrop(S(), p) || window.confirm(T.settings.pageDropConfirm)) {
+        save(function (s) { Core.Round.setPage(s, p, Date.now()); });
+      }
+      Screens.settings(); // shows what was really saved, and which toggles apply
+    });
     bindAction("home", function () { navigate("home"); });
     bindAction("reset", function () {
       if (document.getElementById("reset-word").value.trim() !== T.settings.resetWord) return;
+      if (App.storage.loadError === "unreadable") {
+        // Saving is blocked; an explicit reset keeps a copy aside and starts over.
+        if (App.storage.startOver().ok) {
+          App.bootWarning = null;
+          save();
+          document.getElementById("reset-msg").textContent = T.settings.resetDone;
+        } else {
+          document.getElementById("reset-msg").textContent = T.saveFailure;
+        }
+        return;
+      }
       var res = save(function (s) {
         var keep = s.settings;
         var f = Core.freshState();
@@ -512,8 +545,10 @@
       backend = { getItem: function (k) { return k in mem ? mem[k] : null; }, setItem: function (k, v) { mem[k] = String(v); } };
     }
     App.storage = new Core.Storage(backend);
-    App.storage.load();
+    App.storage.load(Date.now());
     if (App.storage.loadError === "tooNew") App.bootWarning = T.schemaTooNew;
+    else if (App.storage.loadError === "mismatch") App.bootWarning = T.mismatch;
+    else if (App.storage.loadError === "unreadable") App.bootWarning = T.unreadable;
     else if (App.storage.loadError === "corrupt") App.bootWarning = T.corrupt;
     if (App.bootWarning) {
       var banner = document.getElementById("save-failure-banner");

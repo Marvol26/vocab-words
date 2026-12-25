@@ -23,12 +23,20 @@
     COIN_PERFECT: 5,         // bonus for a round with every first attempt correct
     COIN_LEARNED: 3,         // bonus each time a word reaches "known" or "mastered"
     ROUNDS_KEPT: 300,        // round history entries kept in storage
+    UNREADABLE_COPIES: 5,    // set-aside copies of unreadable saves kept before a start-over is refused
     STORAGE_KEY: "vocab.v1",
     SCHEMA: 1
   };
 
   var byId = {};
   Words.list.forEach(function (w) { byId[w.id] = w; });
+
+  // A words.js from before pages (a half-finished update can pair it with this
+  // file) has no page list. Then every word is practised, and Storage refuses
+  // to load or save, so the mismatch can never overwrite saved progress.
+  var PAGES_OK = Array.isArray(Words.pages) && Words.pages.indexOf(Words.currentPage) !== -1;
+  var PAGES = PAGES_OK ? Words.pages : [];
+  var DEFAULT_PAGE = PAGES_OK ? Words.currentPage : 0;
 
   // ------------------------------------------------------------------
   // Text — answer normalisation for typed English.
@@ -47,6 +55,7 @@
     isCorrectTyped: function (word, typed) {
       var t = Text.normalize(typed);
       if (t === Text.normalize(word.en)) return true;
+      if ((word.alt || []).some(function (a) { return Text.normalize(a) === t; })) return true;
       var keys = word.he.map(Text.glossKey);
       return Words.list.some(function (o) {
         return Text.normalize(o.en) === t && o.he.some(function (h) { return keys.indexOf(Text.glossKey(h)) !== -1; });
@@ -147,7 +156,11 @@
         chosen.push(w.id);
       }
       shuffle(linked(Words.families, targetId), rng).slice(0, 2).forEach(function (id) { tryAdd(byId[id]); });
-      shuffle(Words.list.filter(function (w) { return w.pos === target.pos; }), rng).forEach(tryAdd);
+      // The target's own page first, so the wrong options are words she is
+      // learning now; the other pages only fill a gap.
+      var samePage = Words.list.filter(function (w) { return w.page === target.page; });
+      shuffle(samePage.filter(function (w) { return w.pos === target.pos; }), rng).forEach(tryAdd);
+      shuffle(samePage, rng).forEach(tryAdd);
       shuffle(Words.list, rng).forEach(tryAdd);
       return chosen;
     }
@@ -157,8 +170,24 @@
   // Selector — which words go into a round.
   // ------------------------------------------------------------------
   var Selector = {
+    // The page being practised: a page number, or 0 for every page. Anything
+    // else (a missing or stale setting) means the current page.
+    page: function (settings) {
+      var p = settings ? settings.page : undefined;
+      return p === 0 || PAGES.indexOf(p) !== -1 ? p : DEFAULT_PAGE;
+    },
+    pageWords: function (settings) {
+      var p = Selector.page(settings);
+      return Words.list.filter(function (w) { return p === 0 || w.page === p; });
+    },
+    // "Only marked" counts only where something is marked: on a page with no
+    // highlighted words it would otherwise leave nothing to practise.
+    markedOnly: function (settings) {
+      return !!(settings && settings.onlyMarked) && Selector.pageWords(settings).some(function (w) { return w.marked; });
+    },
     pool: function (settings) {
-      return Words.list.filter(function (w) { return !settings.onlyMarked || w.marked; });
+      var only = Selector.markedOnly(settings);
+      return Selector.pageWords(settings).filter(function (w) { return !only || w.marked; });
     },
     pickWords: function (state, rng) {
       var settings = state.settings;
@@ -232,6 +261,35 @@
       };
     },
     current: function (round) { return round.items[round.idx] || null; },
+    // True when every question in the round belongs to the page being practised.
+    fitsPage: function (round, settings) {
+      var p = Selector.page(settings);
+      return p === 0 || round.items.every(function (i) { return byId[i.wordId] && byId[i.wordId].page === p; });
+    },
+    // True when leaving `page` selected would throw away an unfinished round.
+    wouldDrop: function (state, page) {
+      var r = state.active;
+      if (!r) return false;
+      var s = { page: page };
+      return !Round.fitsPage(r, s) && !Round.allAnswered(r);
+    },
+    allAnswered: function (round) {
+      return round.items.length > 0 && round.items.every(function (i) { return i.answered === true; });
+    },
+    // Closes a round that no longer belongs to the practised page. Its answers
+    // are already saved (coins and progress are written per answer); a round
+    // with every question answered is finished properly, so its history entry
+    // and perfect bonus are not lost. An unfinished one is dropped.
+    closeIfOffPage: function (state, now) {
+      var r = state.active;
+      if (!r || Round.fitsPage(r, state.settings)) return;
+      if (Round.allAnswered(r)) Round.finish(state, now);
+      else state.active = null;
+    },
+    setPage: function (state, page, now) {
+      state.settings.page = page;
+      Round.closeIfOffPage(state, now);
+    },
     // Mutates `state` (and state.active). `answer` is a word id (choice) or text (typed).
     answer: function (state, answer, now, rng) {
       var round = state.active;
@@ -300,11 +358,11 @@
       words: {},
       rounds: [],
       active: null,
-      settings: { markedFirst: true, onlyMarked: false, typing: true, sound: true, speech: true }
+      settings: { markedFirst: true, onlyMarked: false, typing: true, sound: true, speech: true, page: DEFAULT_PAGE }
     };
   }
 
-  function upgrade(raw) {
+  function upgrade(raw, now) {
     var s = freshState();
     if (!raw || typeof raw !== "object") return s;
     if (typeof raw.coins === "number" && raw.coins >= 0) s.coins = raw.coins;
@@ -320,18 +378,27 @@
         s.words[id] = e;
       });
     }
-    if (Array.isArray(raw.rounds)) s.rounds = raw.rounds.slice(-CONFIG.ROUNDS_KEPT);
+    if (Array.isArray(raw.rounds)) {
+      s.rounds = raw.rounds.filter(function (r) { return r && typeof r === "object"; }).slice(-CONFIG.ROUNDS_KEPT);
+    }
     if (raw.settings && typeof raw.settings === "object") {
       Object.keys(s.settings).forEach(function (k) {
-        if (typeof raw.settings[k] === "boolean") s.settings[k] = raw.settings[k];
+        if (typeof raw.settings[k] === "boolean" && typeof s.settings[k] === "boolean") s.settings[k] = raw.settings[k];
       });
+      // A saved page that still exists is kept; a save from before pages
+      // existed has none and starts on the current page.
+      if (raw.settings.page === 0 || PAGES.indexOf(raw.settings.page) !== -1) s.settings.page = raw.settings.page;
     }
     // A saved round survives only if every word in it still exists.
     var known = function (i) {
       return i && byId[i.wordId] && (!i.options || (Array.isArray(i.options) && i.options.every(function (id) { return byId[id]; })));
     };
+    // ...and belongs to the page being practised (after the update that added
+    // a page, an unfinished round of the old page is not asked any more).
     if (raw.active && Array.isArray(raw.active.items) && raw.active.items.every(known)) {
       s.active = raw.active;
+      if (typeof s.active.coins !== "number" || !(s.active.coins >= 0)) s.active.coins = 0;
+      Round.closeIfOffPage(s, typeof now === "number" ? now : (typeof raw.active.startedAt === "number" ? raw.active.startedAt : 0));
     }
     return s;
   }
@@ -341,14 +408,14 @@
     this.state = freshState();
     this.loadError = null;
   }
-  Storage.prototype.load = function () {
+  Storage.prototype.load = function (now) {
+    if (!PAGES_OK) { this.loadError = "mismatch"; return this.state; }
+    var raw;
     try {
       var txt = this.backend.getItem(CONFIG.STORAGE_KEY);
-      if (txt) {
-        var raw = JSON.parse(txt);
-        if (raw && raw.schema > CONFIG.SCHEMA) { this.loadError = "tooNew"; return this.state; }
-        this.state = upgrade(raw);
-      }
+      if (!txt) return this.state;
+      raw = JSON.parse(txt);
+      if (raw && raw.schema > CONFIG.SCHEMA) { this.loadError = "tooNew"; return this.state; }
     } catch (e) {
       this.loadError = "corrupt";
       // Keep the unreadable copy aside rather than overwrite it on the next save.
@@ -356,12 +423,43 @@
       // repeated launches never pile up copies until storage is full.
       var aside = CONFIG.STORAGE_KEY + ".corrupt";
       try { if (this.backend.getItem(aside) == null) this.backend.setItem(aside, this.backend.getItem(CONFIG.STORAGE_KEY)); } catch (e2) { /* best effort */ }
+      return this.state;
     }
+    // The saved text is readable. If reading it into a state fails, that is a
+    // fault in this code, not in the data: never save over it.
+    try { this.state = upgrade(raw, now); } catch (e3) { this.loadError = "unreadable"; }
     return this.state;
+  };
+  // The one way out of "unreadable" from inside the app, and only on an explicit
+  // reset: the saved text is first copied aside (and the copy checked), then a
+  // fresh state replaces it. If the copy cannot be made, nothing changes.
+  Storage.prototype.startOver = function () {
+    if (this.loadError !== "unreadable") return { ok: false };
+    var aside = CONFIG.STORAGE_KEY + ".unreadable";
+    try {
+      var txt = this.backend.getItem(CONFIG.STORAGE_KEY);
+      if (txt == null) return { ok: false };
+      // An earlier incident's copy is never overwritten: use the first free
+      // slot, and go on only once a slot holds exactly this text.
+      var kept = false;
+      for (var n = 1; n <= CONFIG.UNREADABLE_COPIES && !kept; n++) {
+        var key = n === 1 ? aside : aside + "." + n;
+        if (this.backend.getItem(key) == null) this.backend.setItem(key, txt);
+        kept = this.backend.getItem(key) === txt;
+      }
+      if (!kept) return { ok: false };
+      var fresh = freshState();
+      this.backend.setItem(CONFIG.STORAGE_KEY, JSON.stringify(fresh));
+      this.state = fresh;
+      this.loadError = null;
+      return { ok: true };
+    } catch (e) {
+      return { ok: false };
+    }
   };
   // mutator(clone) may return a value; save() returns { ok, value }.
   Storage.prototype.save = function (mutator) {
-    if (this.loadError === "tooNew") return { ok: false, value: undefined };
+    if (this.loadError === "tooNew" || this.loadError === "mismatch" || this.loadError === "unreadable") return { ok: false, value: undefined };
     var clone = JSON.parse(JSON.stringify(this.state));
     var value = mutator ? mutator(clone) : undefined;
     try {
@@ -377,10 +475,10 @@
   // Stats
   // ------------------------------------------------------------------
   var Stats = {
-    counts: function (state, onlyMarked) {
+    // Counts the words being practised (the page, and only the marked ones if set).
+    counts: function (state) {
       var out = { total: 0, learning: 0, known: 0, mastered: 0 };
-      Words.list.forEach(function (w) {
-        if (onlyMarked && !w.marked) return;
+      Selector.pool(state.settings).forEach(function (w) {
         out.total += 1;
         var lv = Progress.level(state, w.id);
         if (lv === 1) out.learning += 1;
@@ -392,7 +490,7 @@
   };
 
   return {
-    CONFIG: CONFIG, Words: Words, byId: byId, Text: Text, Progress: Progress,
+    CONFIG: CONFIG, Words: Words, pages: PAGES, byId: byId, Text: Text, Progress: Progress,
     Distractors: Distractors, Selector: Selector, Round: Round,
     Storage: Storage, freshState: freshState, upgrade: upgrade, Stats: Stats, shuffle: shuffle
   };
