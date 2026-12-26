@@ -496,11 +496,17 @@
   ("was were had did could went came saw ate got took made gave bought brought thought taught caught found felt left met " +
    "told said knew grew flew drew threw wrote rode drove spoke broke woke chose froze stole ran swam sang rang drank began " +
    "sat stood understood forgot heard held kept slept swept wept paid sent spent lent built lost won wore tore sold read put " +
-   "cut hit let hurt cost shut fell became blew bit hid slid lit shook fed led fought meant dealt dreamt learnt burnt spelt " +
-   "hung dug stuck struck swung shot shone rose lay laid").split(" ").forEach(function (v) { IRREGULAR_PAST[v] = true; });
+   "cut hit let hurt cost shut fell became blew hid slid lit shook fed led fought meant dealt dreamt learnt burnt spelt " +
+   "hung dug stuck struck swung shot shone rose lay laid overslept beat set upset sank quit spilt bent stung").split(" ").forEach(function (v) { IRREGULAR_PAST[v] = true; });
+  var PRESENT_BE = { am: 1, is: 1, are: 1, "i'm": 1, "it's": 1 };
+  var INTENSIFIER = { so: 1, very: 1, really: 1, too: 1 };
   function hasPastVerb(words) {
-    return words.some(function (w) {
-      return IRREGULAR_PAST[w] === true || (/^[a-z]{2,}ed$/.test(w) && NOT_PAST_ED[w] !== 1);
+    return words.some(function (w, i) {
+      if (IRREGULAR_PAST[w] === true) return true;
+      if (!/^[a-z]{2,}ed$/.test(w) || NOT_PAST_ED[w] === 1) return false;
+      // "I am tired", "I am so excited": an adjective, not a past verb
+      var before = INTENSIFIER[words[i - 1]] === 1 ? words[i - 2] : words[i - 1];
+      return PRESENT_BE[before] !== 1;
     });
   }
   var writingTasks = (Array.isArray(Words.writing) ? Words.writing : []).filter(function (t) {
@@ -520,17 +526,20 @@
     // greetings and present-tense sentences never make a part look complete.
     count: function (text) {
       var out = { positive: 0, negative: 0, question: 0 };
-      var s = String(text == null ? "" : text).toLowerCase()
+      var s = String(text == null ? "" : text)
+        // "8 p.m." keeps its full stop only where a new sentence clearly starts
+        .replace(/(\d)\s?([apAP])\.\s?[mM]\.(?=\s+[A-Z]|\s*$)/g, "$1$2m.")
+        .replace(/(\d)\s?([apAP])\.\s?[mM]\.?/g, "$1$2m")
+        .toLowerCase()
         .replace(/[‘’ʼ`´]/g, "'")
         .replace(/\u2026/g, ".")
-        .replace(/(\d)[.:](?=\d)/g, "$1")              // 5.50, 8:30
-        .replace(/(\d)\s?([ap])\.\s?m\.?/g, "$1$2m");  // 8 p.m.
+        .replace(/(\d)[.:](?=\d)/g, "$1");             // 5.50, 8:30
       var re = /([^.!?\n]+)([.!?]*)/g, m;
       while ((m = re.exec(s))) {
         var body = m[1];
         var words = body.match(/[a-z0-9']+/g) || [];
         if (words.length < CONFIG.WRITING_MIN_WORDS) continue;
-        if (m[2].indexOf("?") !== -1) { if (PAST_HELPER.test(body.replace(/n[',]?t\b/g, ""))) out.question += 1; }
+        if (m[2].indexOf("?") !== -1) { if (PAST_HELPER.test(body.replace(/n[',]?t\b/g, "")) || hasPastVerb(words)) out.question += 1; }
         else if (PAST_NEGATIVE.test(body)) out.negative += 1;
         else if (hasPastVerb(words)) out.positive += 1;
       }
@@ -561,11 +570,15 @@
     this.blocked = false;
   }
   WritingStore.prototype.load = function () {
+    var inMemory = this.texts;
     this.texts = {};
     this.blocked = false;
+    this.replaceOnce = null;
     var txt;
     try { txt = this.backend.getItem(CONFIG.WRITING_KEY); } catch (e) { this.blocked = true; return this; }
-    if (txt == null || txt === "") return this;
+    // Nothing saved: if the device emptied its storage while the app was open,
+    // the texts still in memory are kept, and the next save writes them back.
+    if (txt == null || txt === "") { this.texts = inMemory; return this; }
     var read = readTexts(txt);
     if (read && read.tooNew) { this.blocked = true; return this; }
     if (read && read.clean) { this.texts = read.texts; return this; }

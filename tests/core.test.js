@@ -692,3 +692,27 @@ test("writing store: a value saved by a newer version is never written over, wha
   assert.equal(w2.set("a", "c").ok, false);
   assert.equal(b2.mem[CONFIG.WRITING_KEY], JSON.stringify({ schema: 2, items: [] }));
 });
+
+test("writing: adjectives and look-alike words are not past verbs; subject questions and p.m. are handled", function () {
+  var c = Core.Writing.count;
+  assert.deepEqual(c("I am tired. I am so excited! It is a bit cold. I'm very bored."), { positive: 0, negative: 0, question: 0 });
+  assert.deepEqual(c("I was tired. We visited Haifa. I overslept. The boat sank."), { positive: 4, negative: 0, question: 0 });
+  assert.deepEqual(c("What happened to you? Who went with you? How are you?"), { positive: 0, negative: 0, question: 2 });
+  assert.deepEqual(c("We arrived at 8 p.m. Then we ate pizza."), { positive: 2, negative: 0, question: 0 });
+  assert.deepEqual(c("We ate at 8:30 p.m. and went home."), { positive: 1, negative: 0, question: 0 });
+  // a full model answer gives exactly 5 / 2 / 2
+  assert.deepEqual(c("Hi Dana!\nLast week I went to Eilat. We stayed in a hotel. I swam in the sea. We ate fish. It was great.\n" +
+    "I didn't see dolphins. We didn't visit the museum.\nDid you have a good week? Where did you go?\nLove, Noa"),
+    { positive: 5, negative: 2, question: 2 });
+});
+
+test("writing store: reloading after the device emptied its storage keeps the texts in memory", function () {
+  var b = memBackend();
+  var w = new Core.WritingStore(b).load();
+  w.set("new-experience", "I tried sushi.");
+  delete b.mem[CONFIG.WRITING_KEY];
+  w.load();
+  assert.equal(w.get("new-experience"), "I tried sushi.");
+  assert.ok(w.set("last-birthday", "We ate cake.").ok);
+  assert.deepEqual(JSON.parse(b.mem[CONFIG.WRITING_KEY]).texts, { "new-experience": "I tried sushi.", "last-birthday": "We ate cake." });
+});

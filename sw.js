@@ -6,8 +6,8 @@
 "use strict";
 
 var APP_VERSION = "0.3.0";
-var RELEASE = "0.3.0-00f27901b8";
-var HASHED_ASSETS = ["words.js?v=157e8640bb", "core.js?v=b8a716fe68", "strings.js?v=32ee0d21ab", "app.js?v=7dc9241bdf", "styles.css?v=f1b3020d96"];
+var RELEASE = "0.3.0-f7072f711f";
+var HASHED_ASSETS = ["words.js?v=157e8640bb", "core.js?v=869d36ef9c", "strings.js?v=32ee0d21ab", "app.js?v=7dc9241bdf", "styles.css?v=f1b3020d96"];
 var CACHE_NAME = "vocab-" + RELEASE;
 // index.html/manifest/icons are precached unversioned but still busted on
 // every deploy because RELEASE (part of CACHE_NAME) folds in their bytes via
