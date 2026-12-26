@@ -199,6 +199,113 @@ show Marat the whole list in the chat, and record his confirmation there with th
   `APP_VERSION` / `RELEASE` with the local `sw.js` (also blocked inside the sandbox).
 - The iPad shows "יש גרסה חדשה!" on its next open with a connection.
 
+## Preparing for a new school test (done once: test of 2026-12-30, versions 0.3.0-0.5.0)
+
+Marat confirmed on the iPad on 2026-12-26 that all of it works ("all works"): the
+copy button, the numbered reading lines, the drop-downs and the verb typing rounds.
+
+### What Marat sends, and what each thing means
+- **The teacher's message with the outline** (parts and points, e.g. "Unseen 50,
+  Vocabulary 30, Grammar 20", page numbers, a Quizlet link): it sets the parts and the
+  points shown in "כמו במבחן" (`T.exam.parts` in `strings.js`, `T.unseen.points`).
+- **Photos of the previous test:** this is the format to copy: question types, wording
+  of the instructions, how many items. Build the same exercise types with our own
+  content. Its writing prompt may be added as a writing task (he asked for that).
+- **Photos of workbook or book reading pages:** reference only. Do not copy the texts
+  or their questions into this public app, and do not write new questions "about" a
+  text that is not in the app (he rejected that on 2026-12-25). What he accepted:
+  new texts written for the app, in the exact format of the test.
+- **A "NEW WORDS" photo:** a new page of words, see the section above.
+- **A verb list photo:** see "Irregular verbs list" below.
+- **A sheet of writing tasks (docx or photo):** new `WRITING` tasks, see below.
+If it is not clear which form he wants, show one finished example and ask, before
+writing five of them.
+
+### Steps
+1. Read the outline and the old test. List the parts and, for each, the exercise type.
+   Check which already exist ("כמו במבחן": reading, match, gaps, banks, writing; verbs).
+2. Vocabulary: if the test is on a new page of words, add the page first, then `EXAM`
+   content for every new word and extend the test in `tests/words.test.js` that checks
+   page 2 is complete. `Exam.pick` uses the practised page and falls back to all words
+   with content when a page has fewer than ten.
+3. Reading: add texts to `UNSEENS` (no `page` field; `text` is a list of paragraphs, a
+   paragraph in capitals is a sub-heading). 150-260 words, a glossary of 3+ words,
+   six questions of the types choice / open / complete. To get the line numbers, print
+   the lines, then set `lines` and `ev` for each question:
+   `node -e 'const C=require("./core.js");C.Unseen.lines(C.Unseen.text("<id>")).forEach(l=>console.log(l.n,l.text))'`
+   Changing `CONFIG.UNSEEN_LINE_CHARS` moves every line number of every text.
+4. Grammar: new writing tasks if the topic changed. `Writing.count` only knows Past
+   Simple; another tense needs new counting rules (logic change: tests + review).
+5. Tests, version bump, browser, independent review, fixes, fix-check, then ask Marat
+   before commit and before push (he answered each time; "commit" alone means do not
+   push). After the push compare the live `sw.js` with the local one.
+6. Tell him what to try on the iPad: anything with the keyboard, the clipboard or
+   touch cannot be confirmed on the Mac.
+
+### Content rules learned from the reviews (2026-12-26)
+- **American spelling** (color, favorite, math, movie, students, gray): the school uses
+  it. A test rejects the British forms in `EXAM`.
+- **Gap sentences:** the word must fit exactly as printed, and no other word of the
+  page may fit. The first version had a second fitting word in about one exercise of
+  eight. For each new sentence, try every other word of the page in the gap; either
+  tighten the sentence or add the pair to `EXAM_AVOID`. Ask the reviewer to re-scan all
+  sentences.
+- **Definitions:** simple English, must not contain the word or its root ("natural:
+  made by nature" was caught), and must not teach wrong grammar.
+- **Reading questions:** cite the narrowest line range that holds the answer; one
+  defensible answer only ("What is Sandwich?" had two); check the facts of true stories.
+- **Model answers** are shown only where she wrote something, so one tap cannot reveal
+  all of them.
+- **Banks (`BANKS`):** fixed ids, twelve words, never renamed (sentences are saved under
+  `b/<id>/<n>`). `Exam.used` is a rough hint: regular endings come from `formPattern`,
+  everything else from `FORMS` (`*` = one or two words in between, "picked me up").
+  When adding a bank verb, add a Past Simple sentence for it to the test in
+  `tests/core.test.js`.
+
+### Irregular verbs list
+- `VERB_GROUPS` in `words.js` is the book's page, in its groups and order:
+  `[base, past, Hebrew]`. To add verbs, add rows or a group; a past form must not
+  appear twice (a test checks), because past -> present needs one answer.
+- Update the counts in the test "the book's list" (75 verbs, 16 groups).
+- Wrong options are generated (`Verbs.regular`, `Verbs.overPast`). For every new verb
+  look at both generated forms: if one is a real English word (lied, costed, seed,
+  founded, felled...), add it to `REAL_WORDS` in `core.js`. Print them all with:
+  `node -e 'const V=require("./core.js").Verbs;console.log(V.list.map(v=>V.regular(v.base)+" "+V.overPast(v.past)).join(", "))'`
+- A verb whose two forms are the same (cut) is never asked past -> present.
+- The missed-verbs list is one string under `v/weak` in the `WritingStore`; removing a
+  verb from the list is safe (unknown names are ignored when it is read).
+- The writing counter has its own list (`IRREGULAR_PAST` in `core.js`, past forms
+  only). A new verb should be added there too, unless its past form is also a common
+  other word ("bit" is special-cased).
+
+### Browser-check lessons
+- **Press real keys.** A check that submitted a form by script (`requestSubmit`) passed
+  while the real Enter key did nothing: a form whose submit button is disabled does not
+  submit on Enter. Type and press Return with the browser tool.
+- Do not disable a focused input on the iPad (the keyboard closes): use `readOnly`.
+  Do not move to the next typed question from a timer: iOS opens the keyboard only
+  inside her own tap or key press.
+- After every edit unregister the service worker and clear `caches` in the preview.
+- Remove the test data you created from `localStorage` (`vocab.writing.v1` keys
+  `b/...`, `u/...`, `v/weak`) and stop the preview server.
+- Check a phone-size screen too: the numbered reading text scrolls sideways when its
+  font cannot shrink further.
+
+### Saved data: the map
+- `vocab.v1`: word progress and coins. Only `Storage.save` writes it. Nothing in
+  writing, "כמו במבחן" or verbs touches it.
+- `vocab.writing.v1` (`WritingStore`), keys: `<writing task id>` (her text),
+  `u/<text id>/<question>` (reading answers), `b/<bank id>/<n>` (bank sentences),
+  `v/weak` (missed verbs). Matching and gap exercises and verb rounds live in memory.
+- "איפוס ההתקדמות" in Settings resets `vocab.v1` only.
+
+### Small things left as they are
+- `package.json` still says version 0.1.0; the real version is `APP_VERSION` in `sw.js`.
+- With page 1 chosen in Settings, matching and gaps silently use page-2 words (page 1
+  has no `EXAM` content).
+- A sentence about a person called Bill counts as using the word "bill".
+- `app.js` has no automated tests: its flows are checked in the browser and by review.
+
 ## Other updates
 
 - **Adding a page of words also needs test-format content:** a definition and a gap
