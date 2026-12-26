@@ -148,6 +148,31 @@
   .card.writing .q .verdict.ok { color: #1f9d57; }
   .card.writing .q .verdict.no { color: #b3261e; }
   .card.writing .q.think .qhead { color: #1f9d57; }
+  /* Reading text with numbered lines, as in the school test */
+  .card.writing .lined { overflow-x: auto; font-size: clamp(0.5rem, 2.2vw, 1.08rem); line-height: 1.55; padding-bottom: 0.3rem; }
+  .card.writing .lined .ln { display: flex; gap: 0.7em; white-space: nowrap; }
+  .card.writing .lined .ln.gap { margin-top: 0.7em; }
+  .card.writing .lined .ln.sub .lt { font-weight: bold; }
+  .card.writing .lined .no { flex: none; width: 1.7em; text-align: right; color: var(--muted); font-size: 0.72em; user-select: none; -webkit-user-select: none; }
+  .card.writing .lined .no.five { color: var(--text); font-weight: bold; }
+  .card.writing .q .model { color: #1f6f43; font-size: 0.98rem; }
+  /* Test-format vocabulary exercises */
+  .tasks .part-head { margin-top: 0.5rem; text-align: start; font-weight: bold; }
+  .card.writing .xcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1rem; }
+  .card.writing .xhead { font-weight: bold; color: var(--muted); font-size: 0.85rem; margin-bottom: 0.3rem; }
+  .card.writing .xrow { display: flex; gap: 0.5rem; align-items: center; padding: 0.3rem 0; flex-wrap: wrap; }
+  .card.writing .xrow.gap { align-items: baseline; flex-wrap: nowrap; line-height: 2.2; border-top: 1px solid #F0F2F7; }
+  .card.writing .xn { flex: none; min-width: 1.6rem; color: var(--muted); }
+  .card.writing .xdef { padding: 0.3rem 0; }
+  .card.writing select { font-family: inherit; font-size: 1.05rem; padding: 0.3rem 0.4rem; border-radius: 10px; border: 3px solid #E4E8F0; background: #fff; color: var(--text); max-width: 100%; }
+  .card.writing .xrow.gap select { margin: 0 0.3rem; }
+  .card.writing .bank { direction: ltr; text-align: center; font-weight: bold; line-height: 1.9; border: 2px dashed #C9D0DE; border-radius: 14px; padding: 0.5rem 0.8rem; margin: 0.5rem 0; }
+  .card.writing .bank span.done { text-decoration: line-through; color: var(--muted); }
+  .card.writing .verdict { font-weight: bold; }
+  .card.writing .verdict.ok { color: #1f9d57; }
+  .card.writing .verdict.no { color: #b3261e; }
+  .card.writing .answer { color: #1f6f43; font-weight: bold; white-space: nowrap; }
+  @media (max-width: 560px) { .card.writing .xcols { grid-template-columns: 1fr; } }
   .card.writing details summary { cursor: pointer; color: var(--muted); }
   details.reset { min-width: min(88vw, 420px); }
   details.reset input { font-family: inherit; font-size: 1rem; padding: 0.4rem 0.6rem; border-radius: 10px; border: 2px solid #E4E8F0; }

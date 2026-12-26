@@ -608,7 +608,7 @@ test("unseen: closed questions are marked; all right, all wrong, nothing answere
     assert.equal(Core.Unseen.started(u, store), false);
     var none = Core.Unseen.mark(u, store);
     assert.equal(none.right, 0);
-    assert.ok(none.total >= 5, u.id + ": too few closed points");
+    assert.ok(none.total >= 2, u.id + ": too few closed points");
     none.questions.forEach(function (r, qi) {
       assert.equal(r === null, !Core.Unseen.isClosed(u.questions[qi]));
       if (r) assert.equal(r.answered, false);
@@ -640,8 +640,134 @@ test("unseen: a half-answered true/false list scores only what is right, and ans
   assert.equal(Core.Unseen.text("nope"), null);
 });
 
-test("unseen: parked - the switch is off in this release", function () {
-  assert.equal(CONFIG.UNSEEN_ENABLED, false);
+test("unseen: only texts that are in the app are shown, with fixed numbered lines", function () {
+  assert.equal(CONFIG.UNSEEN_ENABLED, true);
+  assert.ok(Core.Unseen.shown.length >= 5);
+  Core.Unseen.shown.forEach(function (u) {
+    assert.ok(u.text.length > 0 && !u.page, u.id);
+    var lines = Core.Unseen.lines(u);
+    lines.forEach(function (l, i) {
+      assert.equal(l.n, i + 1);
+      assert.ok(l.text.length > 0 && l.text.length <= CONFIG.UNSEEN_LINE_CHARS, u.id + " line " + l.n);
+    });
+    // nothing lost or reordered by the wrapping
+    assert.equal(lines.map(function (l) { return l.text; }).join(" "), u.text.join(" ").replace(/\s+/g, " "));
+    assert.equal(lines[0].first, false);
+  });
+  var l = Core.Unseen.lines({ text: ["aaa bbb", "TITLE", "ccc"] });
+  assert.deepEqual(l.map(function (x) { return [x.n, x.text, x.sub, x.first]; }),
+    [[1, "aaa bbb", false, false], [2, "TITLE", true, true], [3, "ccc", false, true]]);
+  assert.equal(Core.Unseen.lineRef({ lines: [7, 10] }), "lines 7-10");
+  assert.equal(Core.Unseen.lineRef({ lines: [4, 4] }), "line 4");
+  assert.equal(Core.Unseen.lineRef({}), "");
+});
+
+test("unseen: every question of a shown text names lines that hold its answer", function () {
+  Core.Unseen.shown.forEach(function (u) {
+    var lines = Core.Unseen.lines(u);
+    assert.equal(u.questions.length, 6, u.id);
+    u.questions.forEach(function (q, qi) {
+      var where = u.id + " q" + (qi + 1);
+      assert.ok(["choice", "open", "complete"].indexOf(q.type) !== -1, where + ": the test has only these types");
+      assert.ok(Array.isArray(q.lines) && q.lines[0] >= 1 && q.lines[0] <= q.lines[1] && q.lines[1] <= lines.length, where);
+      var inside = lines.slice(q.lines[0] - 1, q.lines[1]).map(function (l) { return l.text; }).join(" ");
+      assert.ok(typeof q.ev === "string" && q.ev.length >= 8 && inside.indexOf(q.ev) !== -1, where + ": \"" + q.ev + "\" is not in " + Core.Unseen.lineRef(q));
+      var m = /lines (\d+)-(\d+)/.exec(q.q);
+      if (m) assert.deepEqual([Number(m[1]), Number(m[2])], q.lines, where + ": the question text names other lines");
+    });
+  });
+});
+
+// ---------------- Exam (test-format vocabulary) ----------------
+test("exam: an exercise has ten different words of the practised page, none of which clash", function () {
+  var E = Core.Exam;
+  for (var seed = 1; seed <= 300; seed++) {
+    var set = E.create({ page: 2 }, seeded(seed));
+    assert.equal(set.words.length, CONFIG.EXAM_SET);
+    assert.deepEqual(set.words.slice().sort(), set.bank.slice().sort());
+    assert.equal(Object.keys(set.words.reduce(function (o, id) { o[id] = 1; return o; }, {})).length, CONFIG.EXAM_SET);
+    set.words.forEach(function (a, i) {
+      assert.equal(Core.byId[a].page, 2);
+      set.words.slice(i + 1).forEach(function (b) {
+        assert.equal(E.clash(Core.byId[a], Core.byId[b]), false, a + " with " + b);
+      });
+    });
+  }
+  // page 1 has no test-format content yet: the exercise falls back to the words that have
+  assert.equal(E.create({ page: 1 }, seeded(5)).words.length, CONFIG.EXAM_SET);
+  assert.equal(E.create({ page: 0 }, seeded(5)).words.length, CONFIG.EXAM_SET);
+  assert.equal(E.clash(Core.byId["contract"], Core.byId["deal"]), true);
+  assert.equal(E.clash(Core.byId["fee"], Core.byId["bill"]), true);
+  assert.equal(E.clash(Core.byId["fee"], Core.byId["carrot"]), false);
+  // pairs where one word also fits the other's gap sentence (found by the review, 2026-12-26)
+  [["a-shame", "horrible"], ["a-shame", "clear"], ["originally", "in-fact"], ["plenty-of", "adequate"], ["essential", "adequate"],
+   ["advertisement", "offer"], ["charge", "offer"], ["invention", "design"], ["assume", "agree"], ["false", "secret"],
+   ["shop-assistant", "shop"], ["be-wrong", "lie"]].forEach(function (p) {
+    assert.equal(E.clash(Core.byId[p[0]], Core.byId[p[1]]), true, p.join(" / "));
+  });
+});
+
+test("exam: marking counts only the right choices and knows an unanswered row", function () {
+  var E = Core.Exam;
+  var set = E.create({ page: 2 }, seeded(7));
+  var none = E.mark(set, {});
+  assert.equal(none.right, 0);
+  assert.equal(none.total, CONFIG.EXAM_SET);
+  set.words.forEach(function (id) { assert.equal(none.items[id], null); });
+  var answers = {};
+  set.words.forEach(function (id) { answers[id] = id; });
+  assert.equal(E.mark(set, answers).right, CONFIG.EXAM_SET);
+  answers[set.words[0]] = set.words[1];
+  answers[set.words[2]] = "";
+  var r = E.mark(set, answers);
+  assert.equal(r.right, CONFIG.EXAM_SET - 2);
+  assert.equal(r.items[set.words[0]], false);
+  assert.equal(r.items[set.words[2]], null);
+  assert.equal(r.items[set.words[1]], true);
+  assert.equal(E.mark(set, null).right, 0);
+});
+
+test("exam: the bank check finds changed verb forms and does not find words inside other words", function () {
+  var E = Core.Exam;
+  var items = E.bank("bank-2").items;
+  assert.deepEqual(E.used("I picked up my gloves.", items), ["glove", "pick-up"]);
+  assert.deepEqual(E.used("She SOLVED the problem at the Shopping Mall", items), ["solve", "shopping-mall"]);
+  assert.deepEqual(E.used("He is solving it.", items), ["solve"]);
+  assert.deepEqual(E.used("The flagship was unlucky.", items), []);
+  assert.deepEqual(E.used("", items), []);
+  assert.deepEqual(E.used(null, items), []);
+  assert.deepEqual(E.used("I didn\u2019t lie; she was lying and they got back.", ["lie", "get-back"]), ["lie", "get-back"]);
+  assert.deepEqual(E.used("I like it and I believe her.", ["lie"]), []);
+  assert.deepEqual(E.used("We were wrong, so some soup.", ["be-wrong", "so"]), ["be-wrong", "so"]);
+  assert.deepEqual(E.used("I have a stomachache and a credit-card.", ["stomach-ache", "credit-card"]), ["stomach-ache", "credit-card"]);
+  // Past Simple is what she will write: every bank verb is found in its past form
+  [["She lied to me yesterday.", "lie"], ["We agreed with him.", "agree"], ["He refused to come.", "refuse"],
+   ["I convinced my mom.", "convince"], ["She solved it.", "solve"], ["My dad picked me up at five.", "pick-up"],
+   ["He picked up the phone.", "pick-up"], ["I breathed slowly.", "breathe"], ["They offered me a job.", "offer"],
+   ["The doctor operated on him.", "operate"], ["They charged us ten shekels.", "charge"], ["The ball rolled away.", "roll"],
+   ["I assumed she was asleep.", "assume"], ["It occurred last year.", "occur"], ["We got back late.", "get-back"],
+   ["I got my money back.", "get-back"], ["She missed a chance.", "miss-a-chance"], ["She missed her chance.", "miss-a-chance"],
+   ["I was wrong.", "be-wrong"], ["I wasn't wrong.", "be-wrong"], ["She designed a dress.", "design"],
+   ["I tore the paper.", "tear"], ["He works at a hi tech company.", "hi-tech-company"], ["a high-tech company", "hi-tech-company"]
+  ].forEach(function (x) { assert.deepEqual(E.used(x[0], [x[1]]), [x[1]], x[0]); });
+  assert.deepEqual(E.used("I like some of the agreement.", ["lie", "so", "agree"]), []);
+  assert.deepEqual(E.used("I feed my cat.", ["fee"]), []);
+  assert.deepEqual(E.used("He stepped back and we shopped. Two fees.", ["step", "shop", "fee"]), ["step", "shop", "fee"]);
+  assert.equal(E.bank("nope"), null);
+  assert.equal(E.bankKey("bank-1", 3), "b/bank-1/3");
+});
+
+test("exam: the bank report counts items used once and names repeated ones", function () {
+  var E = Core.Exam;
+  var bank = E.bank("bank-2");
+  var rep = E.bankReport(bank, ["I was lucky and found my glove.", "The engineer solved it.", "", "A lucky flag."]);
+  assert.equal(rep.rows.length, CONFIG.BANK_SENTENCES);
+  assert.deepEqual(rep.rows[0], ["lucky", "glove"]);
+  assert.deepEqual(rep.rows[1], ["solve", "engineer"]);
+  assert.deepEqual(rep.rows[2], []);
+  assert.deepEqual(rep.repeated, ["lucky"]);
+  assert.equal(rep.once, 4);
+  assert.equal(E.bankReport(bank, []).once, 0);
 });
 
 test("writing: only Past Simple sentences are counted, as positive, negative or question", function () {

@@ -14,7 +14,7 @@ pages existed, starts. Never delete a word or a page to "hide" it:
 To add a page, follow "Adding a new page of words" at the end of this file.
 
 **Writing tasks (added 2026-12-25, version 0.3.0).** For the 8th-grade test of
-2026-12-30 (unseen 50, vocabulary 30, grammar 20). Eight Past Simple writing tasks
+2026-12-30 (unseen 50, vocabulary 30, grammar 20). Past Simple writing tasks
 (5 positive sentences, 2 negative, 2 questions; 8 + 6 + 6 = 20 points): the two from
 the school sheet plus six more. The app cannot mark free sentences and has no
 network, so it only counts roughly (`Writing.count`) and offers "העתיקי לבדיקה",
@@ -22,13 +22,27 @@ which copies the text with a ready marking request to paste into the Claude app.
 Marat chose this over calling an API from the app (a key cannot live in a public
 static site).
 
-**Unseen (reading) is built but parked.** `CONFIG.UNSEEN_ENABLED` is `false`: the
-screens are not offered and not reachable. Marat stopped it on 2026-12-25 until he
-has last year's test and the teacher's instructions. In the files: six question
-sets on the workbook texts (pages 58, 60, 62; the text itself is NOT copied, only a
-page reference) and five new texts with questions. He was not satisfied with either
-form, so ask what he wants before switching it on. Never paste the workbook's own
-texts or questions into this public app.
+**"Like the test" section (added 2026-12-26, version 0.4.0).** Marat sent photos of
+the previous school test; the section "כמו במבחן 📝" on the home screen repeats its
+parts and question types. The word training (rounds, cards, word list) is unchanged.
+- **Reading (50):** five texts written for this app, printed with numbered lines
+  (`Unseen.lines`, fixed width `CONFIG.UNSEEN_LINE_CHARS`, so a line number means the
+  same on every screen). Six questions per text, only the test's types: circle the
+  answer, answer the question, complete the sentence; each names its lines. Circle
+  questions are marked; typed ones show a model answer after "check" and can be copied
+  for Claude. The six question sets on the workbook texts are still in `words.js` but
+  are not shown (they have no text). Never paste the workbook's or the test's own
+  texts or questions into this public app.
+- **Vocabulary (30):** "match the words to their meanings" (English definitions) and
+  "choose from the bank for each gap": ten random words per exercise, marked in the
+  app, nothing saved. Content: `EXAM` in `words.js` (definition + gap sentence for
+  every page-2 word); `EXAM_AVOID` and `AVOID` keep two words that could answer for
+  each other out of one exercise. "Write six sentences, two bank items each": six
+  fixed banks (`BANKS`), sentences saved in the `WritingStore` under
+  `b/<bank id>/<n>`, a rough "which items did you use" hint (`Exam.used`), and
+  copy-for-checking.
+- **Grammar (20):** the Past Simple writing tasks, now nine (the ninth is the task of
+  the previous test).
 
 ## Published
 
@@ -41,17 +55,17 @@ texts or questions into this public app.
 
 - `words.js` — the content: `[en, [he...], pos, marked]` rows per page, plus `FAMILIES`
   (look-alikes offered as wrong options for each other) and `AVOID` (same
-  meaning — never offered against each other). Also `WRITING` (writing tasks) and
-  `UNSEENS` (parked). UMD (`window.VocabWords`).
+  meaning — never offered against each other). Also `WRITING` (writing tasks),
+  `UNSEENS` (reading texts), `EXAM`, `EXAM_AVOID`, `BANKS`, `FORMS` (test-format vocabulary). UMD (`window.VocabWords`).
 - `core.js` — pure logic, no DOM, UMD (`window.VocabCore`). Sections: `CONFIG`
   (every tunable number), `Text` (typed-answer normalising), `Progress`
   (per-word streaks per direction), `Distractors`, `Selector`, `Round`,
   `Storage` (localStorage, mutate-a-clone-then-write), `Writing` + `WritingStore`
   (typed texts under their own key `vocab.writing.v1`, never in `vocab.v1`),
-  `Unseen` (parked), `Stats`.
+  `Unseen` (numbered lines, marking), `Exam` (test-format vocabulary), `Stats`.
 - `strings.js` — `window.VocabText = { T, escapeHtml, en, bdi }`. Every
   user-visible string is in `T`.
-- `app.js` — hash router (`#screen=home|round|summary|cards|words|settings|writing|write&task=<id>`),
+- `app.js` — hash router (`#screen=home|round|summary|cards|words|settings|writing|write&task=<id>|exam|match|gaps|banks|bank&task=<id>|unseens|unseen&task=<id>`),
   screens, WebAudio blips, `speechSynthesis` for the English word (on-device,
   no network).
 - `sw.js`, `tools/bump-version.js`, `tests/deploy-contract.test.js` — copied
@@ -177,6 +191,12 @@ show Marat the whole list in the chat, and record his confirmation there with th
 
 ## Other updates
 
+- **Adding a page of words also needs test-format content:** a definition and a gap
+  sentence in `EXAM` for each new word (a test checks page 2 is complete; extend it),
+  pairs for `EXAM_AVOID`, and new banks if wanted. Until then the matching and gap
+  exercises use the words that have content.
+- **Editing a reading text:** the line numbers move. Run the tests: each question's
+  `ev` phrase must still be inside its `lines`.
 - **Adding a writing task:** add an object to `WRITING` in `words.js` (new id, never
   rename or delete an old one: the saved text is stored under the id). The tests
   check the fields. Bump, test, push.

@@ -112,7 +112,7 @@ test("unseen sets: six on the workbook texts (no copied text) and at least five 
       });
     }
     assert.ok(u.questions.length >= 5, u.id);
-    assert.equal(u.questions[u.questions.length - 1].type, "think", u.id + ": the opinion question comes last");
+    if (u.page) assert.equal(u.questions[u.questions.length - 1].type, "think", u.id + ": the opinion question comes last");
     var types = {};
     u.questions.forEach(function (q, qi) {
       var where = u.id + " q" + (qi + 1);
@@ -139,6 +139,53 @@ test("unseen sets: six on the workbook texts (no copied text) and at least five 
       }
       if (q.options) assert.equal(new Set(q.options).size, q.options.length, where + ": repeated option");
     });
-    assert.ok((types.choice || types.multi) && types.tf && (types.open || types.complete), u.id + ": needs closed and typed questions");
+    assert.ok((types.choice || types.multi) && (u.page ? types.tf : true) && (types.open || types.complete), u.id + ": needs closed and typed questions");
+    // test format: circle, answer, complete - all three in every shown text
+    if (!u.page) assert.ok(types.choice && types.open && types.complete, u.id);
+  });
+});
+
+test("exam content: every word of page 2 has a definition and a gap sentence that do not give the word away", function () {
+  var page2 = Words.list.filter(function (w) { return w.page === 2; });
+  assert.equal(Core.Exam.words.length, page2.length);
+  assert.deepEqual(Object.keys(Words.exam).filter(function (id) { return !Core.byId[id]; }), [], "content for a word that is not in the list");
+  var defs = {};
+  page2.forEach(function (w) {
+    var e = Words.exam[w.id];
+    assert.ok(e, w.en);
+    assert.ok(e.def.length >= 6 && !/[\u0590-\u05FF]/.test(e.def), w.en);
+    assert.ok(!defs[e.def], "same definition twice: " + e.def);
+    defs[e.def] = true;
+    assert.equal(e.gap.split("___").length, 2, w.en + ": exactly one gap");
+    // the school uses American spelling
+    assert.ok(!/colour|favourite|\bmaths\b|programme|\bgrey\b|\bfilm starts|\bcinema\b|\bMum\b|\bpupils?\b/.test(e.def + " " + e.gap), w.en + ": British spelling");
+    // the first word of the item must not appear in its own definition or sentence
+    var key = w.en.toLowerCase().replace(/[^a-z ]/g, "").split(" ").filter(function (x) { return x.length > 3; });
+    key.forEach(function (k) {
+      assert.ok(e.gap.toLowerCase().indexOf(k) === -1, w.en + ": the sentence contains the word");
+      if (w.en.indexOf(" ") === -1) assert.ok(e.def.toLowerCase().indexOf(k) === -1, w.en + ": the definition contains the word");
+    });
+  });
+  Words.examAvoid.forEach(function (p) {
+    assert.equal(p.length, 2);
+    p.forEach(function (id) { assert.ok(Core.byId[id], "unknown word in EXAM_AVOID: " + id); });
+  });
+  Object.keys(Words.forms).forEach(function (id) { assert.ok(Core.byId[id], "unknown word in FORMS: " + id); });
+});
+
+test("exam content: six banks of twelve different words, no word in two banks", function () {
+  assert.equal(Core.Exam.banks.length, Words.banks.length, "a bank was filtered out as malformed");
+  assert.equal(Words.banks.length, 6);
+  var seen = {};
+  Words.banks.forEach(function (b) {
+    assert.match(b.id, /^bank-[0-9]+$/);
+    assert.equal(b.items.length, 12, b.id);
+    b.items.forEach(function (id) {
+      assert.ok(Core.byId[id], b.id + ": unknown word " + id);
+      assert.ok(!seen[id], id + " is in two banks");
+      seen[id] = true;
+      // each item is found in a plain sentence that uses it
+      assert.deepEqual(Core.Exam.used("We saw " + Core.byId[id].en + " there.", [id]), [id], id);
+    });
   });
 });

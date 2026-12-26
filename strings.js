@@ -158,7 +158,7 @@ window.VocabText = (function () {
     unseen: {
       homeBtn: "הבנת הנקרא 📖",
       title: "הבנת הנקרא (Unseen) 📖",
-      intro: "בחרי טקסט, קראי אותו וענִי על השאלות. בסוף בדקי את התשובות",
+      intro: "כמו במבחן: טקסט עם מספרי שורות ושש שאלות. בסוף בדקי את התשובות",
       started: "התחלת ✏️",
       bookHeading: "מהחוברת: שאלות חדשות על הטקסטים שלמדתם",
       extraHeading: "תרגול נוסף: טקסטים חדשים",
@@ -167,6 +167,9 @@ window.VocabText = (function () {
       instruction: { story: "Read the story and answer the questions that follow.", article: "Read the article and answer the questions that follow." },
       choiceLabel: "Circle the correct answer.",
       completeLabel: "Complete the sentence.",
+      completeLines: function (ref) { return "Complete the sentence according to " + ref + "."; },
+      modelLabel: "תשובה לדוגמה:",
+      points: "(50 points)",
       openLabel: "Answer the question.",
       thinkLabel: "WHAT DO YOU THINK?",
       answerPlaceholder: "Write your answer here...",
@@ -174,7 +177,7 @@ window.VocabText = (function () {
       falseBtn: "F",
       checkBtn: "בדקי את התשובות ✔️",
       score: function (r, t) { return "בשאלות הסגורות: " + bdi(r + " / " + t) + " נכון"; },
-      scoreNote: "את התשובות שכתבת במילים בודק Claude",
+      scoreNote: "השווי את מה שכתבת לתשובות לדוגמה. את האנגלית שלך בודק Claude",
       missing: "יש שאלות שעוד לא ענית עליהן",
       copyBtn: "העתיקי לבדיקה 📋",
       listBtn: "לכל הטקסטים",
@@ -201,6 +204,71 @@ window.VocabText = (function () {
           "2. Typed answers: tell me if the content is right (other words than the model answer are fine if the meaning is the same), then correct my English mistakes: quote my answer, show the corrected answer, and explain in one short line.",
           "3. Opinion question: any sensible answer is right; correct only the English.",
           "4. Give me a mark out of 100 and finish with one tip for next time."
+        );
+        return lines.join("\n");
+      }
+    },
+
+    exam: {
+      homeBtn: "כמו במבחן 📝",
+      title: "תרגול כמו במבחן 📝",
+      intro: "אותם חלקים ואותו סוג שאלות כמו במבחן",
+      parts: {
+        reading: { name: "Reading", he: "הבנת הנקרא (Unseen)", points: 50 },
+        vocabulary: { name: "Vocabulary", he: "אוצר מילים", points: 30 },
+        grammar: { name: "Grammar", he: "דקדוק: כתיבה ב-Past Simple", points: 20 }
+      },
+      partHead: function (p) { return en(p.name) + " · " + p.he + " · " + bdi(p.points) + " נקודות"; },
+      readingBtn: "טקסט ושאלות 📖",
+      matchBtn: "התאמת מילה להגדרה",
+      gapsBtn: "השלמת משפטים ממחסן מילים",
+      banksBtn: "כתיבת משפטים עם מילים מהמחסן",
+      grammarBtn: "משימות כתיבה ✍️",
+      backBtn: "לתרגול כמו במבחן",
+      matchTitle: "Match the words to their meanings",
+      matchInstruction: "Choose the letter of the correct definition next to each word. Use each letter once.",
+      wordHead: "WORD",
+      defHead: "DEFINITION",
+      gapsInstruction: "Choose the best word or phrase from the bank for each gap. Use each item once.",
+      choose: "—",
+      checkBtn: "בדקי את התשובות ✔️",
+      showBtn: "הראי לי את התשובות",
+      newBtn: "תרגיל חדש 🔄",
+      score: function (r, t) { return bdi(r + " / " + t) + " נכון"; },
+      perfect: "הכול נכון! 🎉",
+      missing: "יש שורות שעוד לא ענית עליהן",
+      answerIs: function (a) { return "→ " + a; },
+      banksTitle: "כתיבת משפטים עם מילים מהמחסן ✍️",
+      banksIntro: "בחרי מחסן מילים וכתבי שישה משפטים, בכל משפט שתי מילים מהמחסן",
+      bankNumber: function (n) { return "מחסן " + bdi(n); },
+      bankTitle: "Writing",
+      bankInstruction: "Write six sentences. Choose two different items from the bank for each sentence. Use each item once. You may change the form of a verb.",
+      sentencePlaceholder: "Write your sentence here...",
+      usedNote: function (words) { return "זיהינו: " + words; },
+      usedNone: "עוד לא זיהינו מילים מהמחסן",
+      bankCount: function (n, total) { return "השתמשת ב-" + bdi(n + " / " + total) + " מילים (בערך). את הבדיקה האמיתית עושה Claude"; },
+      repeated: function (words) { return "מופיעות יותר מפעם אחת: " + words; },
+      emptyNote: "כתבי קודם לפחות משפט אחד",
+      allBanksBtn: "לכל המחסנים",
+      // What is copied: the bank, her six sentences and a marking request.
+      bankRequest: function (items, sentences) {
+        var lines = [
+          "Please check my English vocabulary writing exercise. I am an 8th-grade pupil in Israel (a girl) and English is my second language.",
+          "Answer in simple Hebrew, in the feminine form, and keep every English sentence in English.",
+          "",
+          "THE TASK: " + T.exam.bankInstruction,
+          "THE BANK: " + items.join(" • "),
+          "",
+          "MY SENTENCES:"
+        ];
+        sentences.forEach(function (x, i) { lines.push((i + 1) + ". " + (x || "(no sentence)")); });
+        lines.push(
+          "",
+          "WHAT I ASK YOU TO DO:",
+          "1. For each sentence: say which two bank items I used, and whether each one is used with the right meaning.",
+          "2. Tell me if I used an item twice or did not use an item at all.",
+          "3. For every sentence with a mistake: quote my sentence, show the corrected sentence, and explain the mistake in one short line.",
+          "4. Do not write the sentences for me. Give me a mark out of 12 (one point for each item used correctly) and one tip for next time."
         );
         return lines.join("\n");
       }

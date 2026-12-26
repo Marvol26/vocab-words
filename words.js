@@ -324,7 +324,14 @@
       positive: "Describe who was with you, which shops you visited, what you bought, and what you ate.",
       negative: "Describe something you didn't buy or something you didn't find.",
       question: "Ask your friend about his/her last shopping trip.",
-      he: "הודעה לחברה על יום בקניון: מי היה איתך, באילו חנויות הייתם, מה קנית ומה אכלתם." }
+      he: "הודעה לחברה על יום בקניון: מי היה איתך, באילו חנויות הייתם, מה קנית ומה אכלתם." },
+    // The task of the previous school test (photo, 2026-12-26).
+    { id: "problem-solved", title: "A Problem I Had to Solve",
+      prompt: "Write a message to a friend about a problem you had and how you solved it. It could be a problem at school, at home, during a trip, or while spending time with friends.",
+      positive: "Describe what happened, when and where it happened, who helped you, and how you solved the problem.",
+      negative: "Describe what you didn't do or what didn't work when you tried to solve the problem.",
+      question: "Ask your friend about a problem he/she had and how he/she solved it.",
+      he: "הודעה לחברה על בעיה שהייתה לך ואיך פתרת אותה: מה קרה, מתי ואיפה, מי עזר לך ואיך פתרת." }
   ];
 
   // ------------------------------------------------------------------
@@ -334,7 +341,13 @@
   // by id and question number.
   // Question types: choice (one answer), multi (several answers), tf (true /
   // false list), open and complete (typed; `key` is the model answer),
-  // think (opinion; no key). A set with `page` is about a workbook text.
+  // think (opinion; no key). A set with `page` is about a workbook text and
+  // is not shown in the app (it has no text).
+  // The texts shown are in the format of the school test (seen 2026-12-26):
+  // numbered lines, and only choice / open / complete questions. `lines` is
+  // the line range printed with the question and `ev` a phrase of the text
+  // inside those lines that gives the answer (a test checks it). The line
+  // numbers come from core.js wrapLines: after editing a text, run the tests.
   // ------------------------------------------------------------------
   var UNSEENS = [
     // ---- Question sets on the workbook's own texts (Unit 2, pages 58-63).
@@ -436,7 +449,7 @@
     // ---- Extra practice: new texts written for this app.
     { id: "dog-who-waited", title: "The Dog Who Waited", kind: "story",
       text: [
-        "Hachiko was a dog from Japan. He was born in 1923, and a year later Professor Hidesaburo Ueno took him to his home in Tokyo. The professor loved the dog very much and called him Hachi.",
+        "Hachiko was a dog from Japan. He was born in 1923. A few months later, Professor Hidesaburo Ueno took him to his home in Tokyo. The professor loved the dog very much and called him Hachi.",
         "Every morning, Professor Ueno walked to Shibuya train station and took the train to work. Every afternoon, at exactly the same time, Hachiko left the house and waited for him at the station. Then they walked home together.",
         "One day in May 1925, the professor didn't come back. He died suddenly at work. Hachiko didn't understand what happened. He waited at the station that afternoon, but the professor didn't get off the train.",
         "Hachiko didn't stop waiting. He came back to the station every day for almost ten years. At first, the workers at the station weren't kind to him. Later, a newspaper published an article about the loyal dog, and Hachiko became famous. People from all over Japan came to see him and brought him food.",
@@ -444,16 +457,18 @@
       ],
       glossary: [["suddenly", "פתאום"], ["loyal", "נאמן"], ["statue", "פסל"]],
       questions: [
-        { type: "choice", q: "Why did Hachiko go to the station every afternoon?",
-          options: ["to get food from the workers", "to wait for the professor", "to take the train to Tokyo", "to meet other dogs"], answer: 1 },
-        { type: "complete", q: "In May 1925, the professor didn't come back because ...", key: "he died suddenly at work." },
-        { type: "tf", q: "Write T (True) or F (False) for each sentence.", items: [
-          ["The professor took the train to work every morning.", true],
-          ["Hachiko waited at the station for almost twenty years.", false],
-          ["The workers at the station were always nice to Hachiko.", false],
-          ["Hachiko became famous after a newspaper wrote about him.", true]] },
-        { type: "open", q: "How do people remember Hachiko today?", key: "There is a statue of him next to Shibuya station." },
-        { type: "think", q: "Do you think animals can be good friends? Why or why not?" }
+        { type: "choice", q: "What do we learn in lines 1-3?", lines: [1, 3], ev: "A few months later",
+          options: ["Hachiko was born in Tokyo.", "The professor got the dog when it was very young.", "The professor had many dogs.", "Hachiko didn't like his new home."], answer: 1 },
+        { type: "open", q: "What did Hachiko do every afternoon?", lines: [4, 7], ev: "waited for him at the station",
+          key: "He left the house and waited for the professor at the station." },
+        { type: "complete", q: "On that day in May 1925, the professor didn't get off the train because ...", lines: [8, 11], ev: "He died suddenly at work",
+          key: "he died suddenly at work." },
+        { type: "choice", q: "At first, the workers at the station ... .", lines: [13, 14], ev: "weren't kind to him",
+          options: ["gave Hachiko food", "weren't nice to Hachiko", "wrote an article about Hachiko", "took Hachiko home"], answer: 1 },
+        { type: "open", q: "What happened after the newspaper published the article? Name TWO things.", lines: [14, 16], ev: "Hachiko became famous",
+          key: "1. Hachiko became famous. 2. People from all over Japan came to see him (and brought him food)." },
+        { type: "complete", q: "Today, people remember Hachiko because there is ...", lines: [17, 18], ev: "a statue of him",
+          key: "a statue of him next to Shibuya station." }
       ] },
 
     { id: "inventions-by-mistake", title: "Inventions by Mistake", kind: "article",
@@ -466,19 +481,18 @@
       ],
       glossary: [["melted", "נמס"], ["glue", "דבק"], ["weak", "חלש"], ["choir", "מקהלה"]],
       questions: [
-        { type: "choice", q: "What is the main idea of this article?",
-          options: ["Inventors always work very hard.", "Some useful things were invented by accident.", "Microwave ovens are very expensive.", "Scientists make a lot of mistakes."], answer: 1 },
-        { type: "open", q: "How did Percy Spencer know that something strange happened?", key: "The chocolate bar in his pocket melted." },
-        { type: "multi", q: "Circle the TWO correct answers. What do we learn about the first microwave ovens?",
-          options: ["They were very big.", "They were cheap.", "Restaurants bought them.", "They cooked only popcorn.", "Families used them at home."], answers: [0, 2] },
-        { type: "complete", q: "At first, Spencer Silver's glue was not a success because ...", key: "it was very weak (he wanted a strong glue) / it came off easily." },
-        { type: "tf", q: "Write T (True) or F (False) for each sentence.", items: [
-          ["Percy Spencer was an American engineer.", true],
-          ["Spencer was upset when the chocolate melted.", false],
-          ["Spencer Silver wanted to make a weak glue.", false],
-          ["Art Fry sang in a choir.", true]] },
-        { type: "open", q: "Who had the idea to put the glue on small pieces of paper?", key: "Art Fry." },
-        { type: "think", q: "Which of the two inventions is more useful to you? Why?" }
+        { type: "choice", q: "What do we learn in lines 1-3?", lines: [1, 3], ev: "were invented by mistake",
+          options: ["All inventions are the result of mistakes.", "Inventors don't work hard.", "Some things we use were invented by accident.", "Experiments are not important."], answer: 2 },
+        { type: "open", q: "How did Percy Spencer know that something strange happened?", lines: [5, 9], ev: "it melted",
+          key: "The chocolate bar in his pocket melted." },
+        { type: "complete", q: "Spencer put some popcorn next to the machine because he wanted ...", lines: [9, 12], ev: "wanted to understand what happened",
+          key: "to understand what happened." },
+        { type: "choice", q: "Only restaurants bought the first microwave ovens because the ovens ... .", lines: [12, 13], ev: "extremely expensive",
+          options: ["cooked only popcorn", "were too small", "were very big and cost a lot of money", "were dangerous"], answer: 2 },
+        { type: "open", q: "Why wasn't Spencer Silver's glue a success at first? Give TWO reasons.", lines: [15, 18], ev: "nobody knew what to do with it",
+          key: "1. It was very weak / it came off easily (he wanted a very strong glue). 2. Nobody knew what to do with it." },
+        { type: "complete", q: "Art Fry put the glue on small pieces of paper because ...", lines: [18, 22], ev: "always fell out",
+          key: "the pieces of paper in his song book always fell out." }
       ] },
 
     { id: "is-it-true", title: "Is It True?", kind: "article",
@@ -493,16 +507,18 @@
       ],
       glossary: [["blind", "עיוור"], ["echo", "הד"], ["ostrich", "יען"], ["nest", "קן"]],
       questions: [
-        { type: "complete", q: "All three \"facts\" in the article are ...", key: "false / not true / incorrect." },
-        { type: "tf", q: "Write T (True) or F (False) for each sentence.", items: [
-          ["Goldfish remember things for only three seconds.", false],
-          ["Scientists taught goldfish to get food by pushing a button.", true],
-          ["Bats cannot see.", false],
-          ["An ostrich can run very fast.", true]] },
-        { type: "open", q: "How do many bats find their way in the dark?", key: "They use sound: they make noises and listen to the echo that comes back." },
-        { type: "choice", q: "Why do ostriches put their heads down?",
-          options: ["They are afraid.", "They look for food in the sand.", "They turn their eggs.", "They want to sleep."], answer: 2 },
-        { type: "think", q: "Do you check if the things you read on social media are true? How?" }
+        { type: "choice", q: "What do we learn in lines 1-3?", lines: [1, 3], ev: "we believe them",
+          options: ["People don't believe what they hear about animals.", "People believe things about animals without checking them.", "Animals are popular on social media.", "Everything people say about animals is false."], answer: 1 },
+        { type: "open", q: "How do we know that goldfish have a good memory?", lines: [5, 8], ev: "remembered how to do it months later",
+          key: "Scientists taught goldfish to push a button to get food, and the fish remembered how to do it months later." },
+        { type: "complete", q: "The expression \"Blind as a bat\" is incorrect because ...", lines: [10, 13], ev: "Bats aren't blind",
+          key: "bats aren't blind / all bats can see." },
+        { type: "choice", q: "Many bats find their way in the dark by ... .", lines: [10, 13], ev: "use sound",
+          options: ["using only their eyes", "using sound", "following other bats", "flying very slowly"], answer: 1 },
+        { type: "open", q: "Why does it look like ostriches put their heads in the sand?", lines: [15, 19], ev: "turn their eggs",
+          key: "Because they put their heads down to turn their eggs (their nests are in the ground)." },
+        { type: "complete", q: "When an ostrich is really in danger, it ...", lines: [19, 20], ev: "it runs away",
+          key: "runs away (at 70 kilometers an hour)." }
       ] },
 
     { id: "swam-for-her-life", title: "The Girl Who Swam for Her Life", kind: "story",
@@ -515,16 +531,18 @@
       ],
       glossary: [["coach", "מאמן"], ["engine", "מנוע"], ["survived", "שרדו"], ["refugee", "פליט"]],
       questions: [
-        { type: "open", q: "Why did Yusra and her sister leave Syria?", key: "Because a war started and life became dangerous." },
-        { type: "choice", q: "What was the problem with the boat at the beginning of the trip?",
-          options: ["There were too many people on it.", "It didn't have an engine.", "It was very old.", "Nobody knew the way to Greece."], answer: 0 },
-        { type: "complete", q: "Yusra and Sara jumped into the water because ...", key: "the engine stopped and water came into the boat (and most of the people couldn't swim)." },
-        { type: "tf", q: "Write T (True) or F (False) for each sentence.", items: [
-          ["Yusra learned to swim in Germany.", false],
-          ["All the people on the boat reached Greece alive.", true],
-          ["Yusra swam at the Olympic Games one year after the boat trip.", true],
-          ["Yusra won a medal in Brazil.", false]] },
-        { type: "think", q: "What can we learn from Yusra's story?" }
+        { type: "choice", q: "What do we learn in lines 1-3?", lines: [1, 3], ev: "swimming coach",
+          options: ["Yusra's father taught swimming.", "Yusra started swimming at school.", "Yusra's father swam in the Olympic Games.", "Yusra didn't like swimming as a child."], answer: 0 },
+        { type: "open", q: "Why did Yusra and her sister decide to leave Syria?", lines: [4, 6], ev: "life became dangerous",
+          key: "Because a war started and life became dangerous." },
+        { type: "complete", q: "The boat was too full: it was made for six or seven people, but ...", lines: [6, 8], ev: "about twenty people",
+          key: "there were about twenty people on it." },
+        { type: "open", q: "What went wrong in the middle of the sea? Name TWO things.", lines: [9, 10], ev: "the engine stopped",
+          key: "1. The engine stopped. 2. Water started to come into the boat." },
+        { type: "choice", q: "What did Yusra and Sara do to save the people on the boat?", lines: [11, 14], ev: "pushed the boat",
+          options: ["They called for help.", "They fixed the engine.", "They pushed the boat for hours.", "They swam to Greece alone."], answer: 2 },
+        { type: "complete", q: "In Berlin, Yusra didn't forget her dream. She ...", lines: [15, 18], ev: "trained very hard",
+          key: "found a swimming club and trained very hard." }
       ] },
 
     { id: "sandwich-story", title: "Who Invented the Sandwich?", kind: "story",
@@ -537,20 +555,195 @@
       ],
       glossary: [["title", "תואר"], ["servant", "משרת"], ["certain", "בטוח"]],
       questions: [
-        { type: "choice", q: "Where does the name \"sandwich\" come from?",
-          options: ["from a kind of bread", "from a card game", "from the title of an English earl", "from a restaurant in London"], answer: 2 },
-        { type: "complete", q: "According to the story, the Earl didn't want to stop for dinner because ...", key: "he wanted to continue playing cards." },
-        { type: "multi", q: "Circle the TWO correct answers. Why was meat between bread a good idea for the Earl?",
-          options: ["He could eat with one hand.", "It was cheap.", "His cards stayed clean.", "He didn't like meat.", "His servant invented it."], answers: [0, 2] },
-        { type: "open", q: "What do some writers believe about the Earl?", key: "That he was a very busy man and ate at his desk while he worked (he didn't play cards so much)." },
-        { type: "tf", q: "Write T (True) or F (False) for each sentence.", items: [
-          ["John Montagu lived in the 18th century.", true],
-          ["Sandwich is a big city in the north of England.", false],
-          ["The Earl's friends liked his idea.", true],
-          ["The Earl was the first person who ate bread with meat.", false]] },
-        { type: "think", q: "Do you believe the story about the Earl? Why or why not?" }
+        { type: "choice", q: "What do we learn in lines 1-3?", lines: [1, 3], ev: "It is a person",
+          options: ["Sandwiches are popular only at school.", "The name \"sandwich\" comes from a person.", "A sandwich is a food from England.", "Nobody eats sandwiches at work."], answer: 1 },
+        { type: "open", q: "What kind of place is Sandwich?", lines: [4, 6], ev: "a small town",
+          key: "A small town in the south of England." },
+        { type: "complete", q: "One night in 1762, the Earl didn't want to stop for dinner because ...", lines: [7, 9], ev: "loved playing cards",
+          key: "he wanted to continue playing cards / he loved playing cards." },
+        { type: "open", q: "Why was meat between two pieces of bread a good idea for the Earl? Give TWO reasons.", lines: [9, 11], ev: "didn't get dirty",
+          key: "1. He could eat with one hand and play with the other. 2. His cards didn't get dirty." },
+        { type: "choice", q: "Some writers believe that the Earl ... .", lines: [14, 16], ev: "ate at his desk",
+          options: ["played cards every night", "didn't like sandwiches", "ate at his desk because he was busy", "invented the story himself"], answer: 2 },
+        { type: "complete", q: "The Earl didn't invent the food. He only ...", lines: [17, 19], ev: "gave it its name",
+          key: "gave it its name." }
       ] }
   ];
+
+  // ------------------------------------------------------------------
+  // Test-format vocabulary (from the previous school test, photo 2026-12-26):
+  // "match the words to their meanings" and "choose the best word from the
+  // bank for each gap". For each word: [definition, sentence with ___].
+  // The sentence must take the word exactly as printed (no -ed, -s), and no
+  // other word of the list should fit it. Where another word could fit, the
+  // pair goes into EXAM_AVOID (or is already in AVOID): such words are never
+  // put in the same exercise.
+  // ------------------------------------------------------------------
+  var EXAM = {
+    "a shame": ["something that makes you feel sorry or disappointed", "It's ___ that you can't come to my party - I really wanted to see you."],
+    "achievement": ["something good that you manage to do after a lot of effort", "Getting 100 on the test was a great ___, and her parents were proud of her hard work."],
+    "adequate": ["good enough for what you need", "One small sandwich is not ___ for a long day of hiking."],
+    "advertisement": ["a picture, short video or text that tries to make people buy something", "I saw an ___ for new sneakers on TV, and now I want to buy them."],
+    "agree": ["to have the same opinion as another person", "I think the movie was great, but my sister doesn't ___ with me."],
+    "assume": ["to think that something is true without checking it", "Her light is off, so I ___ she is already asleep."],
+    "be unable to": ["to not have the ability to do something", "Without my glasses, I will ___ read the board."],
+    "be wrong": ["to say or think something that is not correct", "Check the answer again. I am not sure about it, and I may ___."],
+    "bill": ["a piece of paper that shows how much money you have to pay", "After the meal, the waiter brought us the ___."],
+    "blind": ["not able to see", "The ___ man walks with a guide dog because he can't see."],
+    "brave": ["not afraid to do dangerous or difficult things", "The ___ firefighter ran into the burning house to save the child."],
+    "breathe": ["to take air into your body and let it out", "It is hard to ___ at the top of a very high mountain."],
+    "can't wait": ["to feel very excited about something that is going to happen soon", "We are flying to London next week. I ___!"],
+    "capital": ["the main city of a country, where its government is", "Paris is the ___ of France."],
+    "carrot": ["a long orange vegetable that grows under the ground", "My rabbit loves to eat a fresh ___."],
+    "charge": ["to ask people to pay money for something", "The hotel doesn't ___ extra for breakfast."],
+    "clear": ["easy to understand, see or hear", "The teacher's explanation was very ___, so everyone understood it."],
+    "Congratulations!": ["what you say to someone when something good has happened to them", "You won first prize? ___"],
+    "contract": ["a written agreement between people or companies", "The football player signed a three-year ___ with his new team."],
+    "convince": ["to make someone believe something or agree to do something", "She tried to ___ her brother to lend her his bike."],
+    "credit card": ["a small plastic card that you use to pay for things", "I don't have any cash. Can I pay by ___?"],
+    "deal": ["an agreement, especially when people buy or sell something", "Two tickets for the price of one is a really good ___."],
+    "department store": ["a very big place to buy things, with a different part for each kind of thing", "You can buy clothes, toys and furniture in the same ___."],
+    "design": ["the way something is planned and made; how it looks", "I love the ___ of this dress - the shape and the colors are beautiful."],
+    "despite": ["without being stopped by something", "We enjoyed the picnic ___ the cold wind."],
+    "digital": ["using computer technology and not film or paper", "A ___ camera doesn't need film - the photos go straight to a memory card."],
+    "engineer": ["a person whose job is to plan and build machines, roads or bridges", "My aunt is an ___. She plans bridges and tunnels."],
+    "enormous": ["very, very big", "An elephant is an ___ animal."],
+    "essential": ["very important and necessary", "Water is ___ for all living things."],
+    "everyday": ["normal and usual; used or happening daily", "Don't wear your best dress - just wear your ___ clothes."],
+    "experience": ["knowledge or skill that you get from doing something for a long time", "She has ten years of ___ as a teacher."],
+    "expert": ["a person who knows a lot about one subject", "Ask Dan about computers - he is a real ___."],
+    "extremely": ["very, very much", "It was ___ hot yesterday - 42 degrees!"],
+    "false": ["not true or not real", "He gave the police a ___ name because he didn't want them to find him."],
+    "fee": ["money that you pay to join something or to get a service", "The entrance ___ to the museum is 30 shekels."],
+    "flag": ["a piece of cloth with colors and shapes that is the symbol of a country", "The ___ of Israel is blue and white."],
+    "get back": ["to return to a place", "We left early in the morning and didn't ___ until midnight."],
+    "global warming": ["the slow rise in the temperature of the Earth", "Because of ___, the ice at the North Pole is melting."],
+    "glove": ["a piece of clothing that covers your hand", "I lost one ___ in the snow, and now my left hand is freezing."],
+    "hi-tech company": ["a business that makes computers, software or other modern technology", "My dad writes computer programs at a ___."],
+    "horrible": ["very bad or very unpleasant", "The soup tasted ___, so nobody finished it."],
+    "human being": ["a person - a man, a woman or a child", "Dogs can hear sounds that no ___ can hear."],
+    "in fact": ["really; used when you add surprising information", "He looks young, but ___ he is almost fifty."],
+    "in time": ["early enough; not too late", "The ambulance arrived ___ to save the man's life."],
+    "incorrect": ["wrong; not right", "Three of your answers are ___. Please try again."],
+    "insect": ["a very small animal with six legs, such as a fly or an ant", "A bee is an ___ that makes honey."],
+    "invention": ["a new thing that someone has made for the first time", "The telephone was Alexander Graham Bell's most famous ___."],
+    "iron": ["a strong, hard, gray metal", "The old gate is made of ___, so it is very heavy."],
+    "lie": ["to say something that you know is not true", "Tell me the truth. Don't ___ to me."],
+    "literature": ["books, stories and poems", "Poems, stories and plays are all kinds of ___."],
+    "lucky": ["having good things happen to you by chance", "You are ___ - you got the last ticket!"],
+    "miss a chance": ["to not use an opportunity to do something", "Go and talk to the singer now! Don't ___ to get her autograph."],
+    "natural": ["coming from plants, animals or the earth, and not made by people", "This juice is 100% ___ - there is no sugar or color in it."],
+    "occur": ["to happen", "Earthquakes ___ in Japan almost every year."],
+    "offer": ["to say that you are ready to give something or to do something for someone", "When you see an old woman on the bus, you should ___ her your seat."],
+    "operate": ["to make a machine work; also, what a doctor does to fix something inside the body", "The doctors will ___ on his knee tomorrow morning."],
+    "originally": ["at the beginning; at first", "My family is ___ from Morocco, but we live in Haifa now."],
+    "pick up": ["to lift something; to go and get someone or something", "Please ___ your clothes from the floor."],
+    "plenty of": ["a lot of; more than enough", "Don't hurry - we have ___ time before the movie starts."],
+    "positive": ["hopeful; thinking about the good side of things", "Don't be so negative - try to be more ___."],
+    "quite a few": ["a fairly large number of", "___ students were sick, so the class was half empty."],
+    "refuse": ["to say that you will not do something", "If they ask you to do something dangerous, you should ___."],
+    "regular": ["normal and usual", "Is this a special price or the ___ price?"],
+    "roll": ["to move by turning over and over, like a ball", "The ball started to ___ down the hill."],
+    "secret": ["something that you don't tell other people", "Can you keep a ___? I'll tell you who my brother likes."],
+    "sense": ["one of the five abilities of the body: seeing, hearing, smelling, tasting and touching", "Dogs have a very good ___ of smell."],
+    "series": ["a TV show with many parts", "We watched all eight episodes of the ___ in one weekend."],
+    "shop": ["a building or a room where people buy things", "The little ___ on the corner sells bread and milk."],
+    "shop assistant": ["a person whose job is to help customers and sell them things", "I asked the ___ for a bigger size."],
+    "shopping mall": ["a large building with many stores, restaurants and sometimes a movie theater", "There are more than 200 stores and a movie theater in the new ___."],
+    "so": ["for this reason", "I was very tired, ___ I went to bed early."],
+    "social media": ["websites and apps where people share photos, videos and messages", "She posts photos on ___ every day."],
+    "social network": ["a website or an app that connects you with friends and other people", "He has thousands of friends on his favorite ___."],
+    "solve": ["to find the answer to a problem", "I can't ___ this math problem. Can you help me?"],
+    "somehow": ["in some way, but you don't know how", "The door was locked, but the cat ___ got out."],
+    "source": ["the place, person or thing that something comes from", "Oranges are a good ___ of vitamin C."],
+    "step": ["one movement of your foot when you walk; one stage in a process", "The baby took her first ___ yesterday!"],
+    "stomach ache": ["a pain in your belly", "I ate too much chocolate, and now I have a ___."],
+    "such as": ["for example", "I like team sports, ___ basketball and football."],
+    "surprise": ["something that you did not expect", "We planned a party for Mom, and it was a complete ___ for her."],
+    "tear": ["a drop of water that comes from your eye when you cry", "A ___ ran down her face when she heard the sad news."],
+    "technology": ["machines and tools that use scientific knowledge, such as computers and phones", "Schools use more ___ today - for example, tablets and smart boards."],
+    "title": ["the name of a book, a movie or a song", "What is the ___ of the book you are reading?"],
+    "traffic light": ["a light on the road that tells drivers when to stop and when to go", "The driver stopped because the ___ was red."],
+    "unkind": ["not nice to other people", "It was ___ of him to laugh at the new student."],
+    "website": ["a place on the internet with information about something", "You can buy tickets on the museum's ___."]
+  };
+
+  // Pairs that must not share a test-format exercise: one could fairly fill
+  // the other's gap, or their definitions are too close.
+  var EXAM_AVOID = [
+    ["contract", "deal"],
+    ["deal", "offer"],
+    ["department store", "shopping mall"],
+    ["shop", "shopping mall"],
+    ["engineer", "expert"],
+    ["extremely", "so"],
+    ["invention", "achievement"],
+    ["achievement", "experience"],
+    ["achievement", "surprise"],
+    ["secret", "surprise"],
+    ["social network", "website"],
+    ["social media", "website"],
+    ["technology", "social media"],
+    ["unkind", "horrible"],
+    ["digital", "regular"],
+    ["positive", "brave"],
+    ["in fact", "somehow"],
+    ["human being", "insect"],
+    ["expert", "human being"],
+    ["agree", "refuse"],
+    ["incorrect", "be wrong"],
+    ["a shame", "horrible"],
+    ["a shame", "clear"],
+    ["originally", "in fact"],
+    ["plenty of", "adequate"],
+    ["essential", "adequate"],
+    ["advertisement", "offer"],
+    ["charge", "offer"],
+    ["invention", "design"],
+    ["assume", "agree"],
+    ["false", "secret"],
+    ["shop assistant", "shop"],
+    ["shop assistant", "department store"],
+    ["be wrong", "lie"],
+    ["regular", "everyday"],
+    ["brave", "lucky"],
+    ["series", "website"],
+    ["incorrect", "horrible"],
+    ["natural", "clear"],
+    ["shop assistant", "shopping mall"],
+    ["hi-tech company", "social network"],
+    ["hi-tech company", "website"]
+  ];
+
+  // "Write six sentences. Choose two different items from the bank for each
+  // sentence." Twelve items per bank. Never delete or rename an id, or change
+  // the number of sentences: the pupil's sentences are saved under the id.
+  var BANKS = [
+    { id: "bank-1", items: ["brave", "carrot", "website", "refuse", "enormous", "shop assistant", "surprise", "convince", "blind", "traffic light", "bill", "agree"] },
+    { id: "bank-2", items: ["lucky", "glove", "invention", "solve", "horrible", "shopping mall", "secret", "engineer", "digital", "pick up", "advertisement", "flag"] },
+    { id: "bank-3", items: ["design", "stomach ache", "social media", "expert", "experience", "breathe", "natural", "insect", "offer", "credit card", "clear", "series"] },
+    { id: "bank-4", items: ["achievement", "contract", "essential", "source", "fee", "operate", "charge", "capital", "literature", "roll", "unkind", "title"] },
+    { id: "bank-5", items: ["department store", "deal", "technology", "lie", "false", "human being", "step", "tear", "hi-tech company", "regular", "positive", "assume"] },
+    { id: "bank-6", items: ["adequate", "incorrect", "iron", "occur", "sense", "shop", "social network", "global warming", "everyday", "get back", "miss a chance", "be wrong"] }
+  ];
+
+  // Forms of a bank item that the rough "which items did you use" check would
+  // not find by itself (it knows -s, -ed, -ing).
+  // In a form, * stands for one or two words in between ("picked me up").
+  var FORMS = {
+    "lie": ["lying", "lay"],
+    "tear": ["tore", "torn"],
+    "get back": ["got back", "gets back", "getting back", "get * back", "got * back"],
+    "be wrong": ["was wrong", "were wrong", "am wrong", "is wrong", "are wrong", "been wrong", "wasn't wrong", "weren't wrong", "isn't wrong", "aren't wrong", "was not wrong", "were not wrong", "i'm wrong", "you're wrong"],
+    "be unable to": ["was unable to", "were unable to", "am unable to", "is unable to", "are unable to"],
+    "occur": ["occurred", "occurring"],
+    "pick up": ["pick * up", "picked * up", "picks * up", "picking * up"],
+    "miss a chance": ["miss * chance", "missed * chance", "misses * chance", "missing * chance", "miss a * chance", "missed a * chance"],
+    "can't wait": ["cant wait", "couldn't wait", "cannot wait"],
+    "shop": ["shopping", "shopped"],
+    "step": ["stepped", "stepping"],
+    "roll": ["rolled", "rolling"]
+  };
 
   function idOf(en) { return en.replace(/\s+/g, "-"); }
 
@@ -568,6 +761,13 @@
     return "unknown:" + en;
   }
 
+  // { english: value } -> { id: value }
+  function byEnKeys(obj, make) {
+    var out = {};
+    Object.keys(obj).forEach(function (en) { out[idByEn(en)] = make(obj[en]); });
+    return out;
+  }
+
   return {
     list: list,
     pages: PAGES.map(function (pg) { return pg[0]; }),
@@ -576,6 +776,10 @@
     avoid: AVOID.map(function (p) { return p.map(idByEn); }),
     writing: WRITING,
     unseens: UNSEENS,
+    exam: byEnKeys(EXAM, function (v) { return { def: v[0], gap: v[1] }; }),
+    examAvoid: EXAM_AVOID.map(function (p) { return p.map(idByEn); }),
+    banks: BANKS.map(function (b) { return { id: b.id, items: b.items.map(idByEn) }; }),
+    forms: byEnKeys(FORMS, function (v) { return v; }),
     idOf: idOf
   };
 });

@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  var APP_VERSION = "0.3.0";
+  var APP_VERSION = "0.4.0";
   var Core = window.VocabCore;
   var CONFIG = Core.CONFIG;
   var T = window.VocabText.T;
@@ -15,7 +15,8 @@
     lastSummary: null,
     bootWarning: null,
     cards: { order: null, idx: 0, flipped: false },
-    writing: null
+    writing: null,
+    exam: { match: null, gaps: null }
   };
   function S() { return App.storage.state; }
   var rng = Math.random;
@@ -116,7 +117,8 @@
   function route() {
     clearTimeout(App.feedbackTimer);
     var name = currentHashScreen();
-    (Screens[name] || Screens.home)();
+    // own screens only: "#screen=constructor" must not find Object's
+    (Object.prototype.hasOwnProperty.call(Screens, name) ? Screens[name] : Screens.home)();
     refreshUpdateToast();
   }
   window.addEventListener("hashchange", route);
@@ -171,7 +173,7 @@
           '<button class="secondary" data-action="nav-cards">' + T.home.cardsBtn + "</button>" +
           '<button class="secondary" data-action="nav-words">' + T.home.wordsBtn + "</button>" +
           (hasWriting() ? '<button class="secondary" data-action="nav-writing">' + T.writing.homeBtn + "</button>" : "") +
-          (hasUnseen() ? '<button class="secondary" data-action="nav-unseens">' + T.unseen.homeBtn + "</button>" : "") +
+          (hasExam() ? '<button class="secondary" data-action="nav-exam">' + T.exam.homeBtn + "</button>" : "") +
         "</div>" +
         (showInstall ? '<div id="install-banner">' + T.home.installBanner + "</div>" : "") +
         '<button class="ghost" data-action="nav-settings">' + T.home.settingsBtn + "</button>" +
@@ -181,7 +183,7 @@
     bindAction("nav-cards", function () { App.cards.order = null; navigate("cards"); });
     bindAction("nav-words", function () { navigate("words"); });
     bindAction("nav-writing", function () { navigate("writing"); });
-    bindAction("nav-unseens", function () { navigate("unseens"); });
+    bindAction("nav-exam", function () { navigate("exam"); });
     bindAction("nav-settings", function () { navigate("settings"); });
   };
   function pct(a, b) { return b ? Math.round((100 * a) / b) : 0; }
@@ -468,7 +470,9 @@
   // After a half-finished update the files can be from two versions: then these
   // screens are simply not offered, and the word practice still works.
   function hasWriting() { return !!(App.writing && Core.Writing && T.writing && Core.Writing.tasks.length); }
-  function hasUnseen() { return !!(CONFIG.UNSEEN_ENABLED && App.writing && Core.Unseen && T.unseen && Core.Unseen.texts.length); }
+  function hasUnseen() { return !!(CONFIG.UNSEEN_ENABLED && App.writing && Core.Unseen && T.unseen && Core.Unseen.shown && Core.Unseen.shown.length); }
+  function hasExam() { return !!(Core.Exam && T.exam && Core.Exam.words.length >= CONFIG.EXAM_SET); }
+  function hasBanks() { return !!(hasExam() && App.writing && Core.Exam.banks.length); }
 
   // Saves one typed text or answer and says so next to the field: the banner
   // at the bottom of the screen is hidden behind the iPad keyboard.
@@ -627,29 +631,31 @@
   // ------------------------------------------------------------------
   Screens.unseens = function () {
     if (!hasUnseen()) { navigate("home"); return; }
+    App.writing.load(); // another open copy of the app may have saved since
     function item(u) {
       return '<button class="task" data-task="' + escapeHtml(u.id) + '">' +
-        "<span>" + (u.page ? '<span class="num">' + T.unseen.setLabel(u.page, u.set) + "</span> " : "") + en(u.title) + "</span>" +
+        "<span>" + en(u.title) + "</span>" +
         (Core.Unseen.started(u, App.writing) ? '<span class="muted">' + T.unseen.started + "</span>" : "") +
       "</button>";
     }
-    var book = Core.Unseen.texts.filter(function (u) { return u.page; }).map(item).join("");
-    var extra = Core.Unseen.texts.filter(function (u) { return !u.page; }).map(item).join("");
-    var items = (book ? '<div class="muted">' + T.unseen.bookHeading + "</div>" + book : "") +
-      (extra ? '<div class="muted">' + T.unseen.extraHeading + "</div>" + extra : "");
+    var items = Core.Unseen.shown.map(item).join("");
     render(
       '<div class="screen top" data-screen="unseens">' +
         "<h2>" + T.unseen.title + "</h2>" +
         '<div class="muted">' + T.unseen.intro + "</div>" +
         (App.writing.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
         '<div class="tasks">' + items + "</div>" +
-        '<button class="secondary" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        '<div class="row">' +
+          (hasExam() ? '<button class="secondary" data-action="exam">' + T.exam.backBtn + "</button>" : "") +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
       "</div>"
     );
     var btns = document.querySelectorAll("[data-task]");
     for (var i = 0; i < btns.length; i++) {
       btns[i].addEventListener("click", function (ev) { navigate("unseen&task=" + ev.currentTarget.getAttribute("data-task")); });
     }
+    bindAction("exam", function () { navigate("exam"); });
     bindAction("home", function () { navigate("home"); });
   };
 
@@ -658,23 +664,32 @@
     if (!hasUnseen()) { navigate("home"); return; }
     var m = /task=([a-z0-9-]+)/.exec(location.hash);
     var u = m ? Core.Unseen.text(m[1]) : null;
-    if (!u) { navigate("unseens"); return; }
+    if (!u || !u.text.length) { navigate("unseens"); return; }
+    App.writing.load();
     var U = Core.Unseen, store = App.writing;
     function key(qi, item) { return U.key(u.id, qi, item); }
     function verdict(id) { return '<span class="verdict" data-verdict="' + id + '"></span>'; }
 
-    var paragraphs = u.text.map(function (p) {
-      // A line in capitals is a sub-heading inside an article.
-      return (p === p.toUpperCase() ? '<p class="sub">' : "<p>") + escapeHtml(p) + "</p>";
-    }).join("");
+    // Printed lines with their numbers, as in the test: the questions name lines.
+    var paragraphs = '<div class="lined">' + U.lines(u).map(function (l) {
+      return '<div class="ln' + (l.sub ? " sub" : "") + (l.first ? " gap" : "") + '">' +
+        '<span class="no' + (l.n % CONFIG.UNSEEN_NUMBER_EVERY === 0 ? " five" : "") + '">' + l.n + "</span>" +
+        '<span class="lt">' + escapeHtml(l.text) + "</span></div>";
+    }).join("") + "</div>";
     var glossary = (u.glossary || []).map(function (g) {
       return escapeHtml(g[0]) + " = " + '<bdi dir="rtl" lang="he">' + escapeHtml(g[1]) + "</bdi>";
     }).join(" &nbsp;·&nbsp; ");
 
+    // " (lines 7-10)" after a question, unless the question names its lines itself
+    function refTail(q) {
+      var ref = U.lineRef(q);
+      return ref && !/\blines? \d/.test(q.q) ? " (" + ref + ")" : "";
+    }
     var questions = u.questions.map(function (q, qi) {
       var head, body = "";
       if (q.type === "choice" || q.type === "multi") {
-        head = (q.type === "choice" ? escapeHtml(T.unseen.choiceLabel) + " " : "") + escapeHtml(q.q) + " " + verdict(qi);
+        head = (q.type === "choice" ? escapeHtml(T.unseen.choiceLabel) + "<br />" : "") +
+          '<span style="font-weight:normal">' + escapeHtml(q.q + refTail(q)) + "</span> " + verdict(qi);
         var saved = store.get(key(qi)).split(",");
         body = q.options.map(function (o, oi) {
           return '<label class="opt"><input type="' + (q.type === "choice" ? "radio" : "checkbox") + '" name="q' + qi + '" data-q="' + qi + '" value="' + oi + '"' +
@@ -692,10 +707,12 @@
             "</span></div>";
         }).join("");
       } else {
-        var label = q.type === "complete" ? T.unseen.completeLabel : q.type === "open" ? T.unseen.openLabel : T.unseen.thinkLabel;
-        head = escapeHtml(label) + "<br />" + '<span style="font-weight:normal">' + escapeHtml(q.q) + "</span>";
+        var ref = U.lineRef(q);
+        var label = q.type === "complete" ? (ref ? T.unseen.completeLines(ref) : T.unseen.completeLabel) : q.type === "open" ? T.unseen.openLabel : T.unseen.thinkLabel;
+        head = escapeHtml(label) + "<br />" + '<span style="font-weight:normal">' + escapeHtml(q.q + (q.type === "open" ? refTail(q) : "")) + "</span>";
         body = '<textarea class="short" data-typed="' + qi + '" dir="ltr" lang="en" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" ' +
-          'maxlength="' + CONFIG.WRITING_MAX_CHARS + '" placeholder="' + escapeHtml(T.unseen.answerPlaceholder) + '"></textarea>';
+          'maxlength="' + CONFIG.WRITING_MAX_CHARS + '" placeholder="' + escapeHtml(T.unseen.answerPlaceholder) + '"></textarea>' +
+          '<div class="model" data-model="' + qi + '"></div>';
       }
       return '<div class="q ' + q.type + '"><div class="qhead">' + (q.type === "think" ? "" : (qi + 1) + ". ") + head + "</div>" + body + "</div>";
     }).join("");
@@ -704,6 +721,7 @@
       '<div class="screen top" data-screen="unseen">' +
         '<div class="card writing">' +
           '<div class="sheet" lang="en">' +
+            "<p><b>READING</b> " + escapeHtml(T.unseen.points) + "</p>" +
             "<p><i>" + escapeHtml(T.unseen.instruction[u.kind] || T.unseen.instruction.article) + "</i></p>" +
             "<h3>" + escapeHtml(u.title) + "</h3>" +
             paragraphs +
@@ -733,6 +751,8 @@
       var vs = document.querySelectorAll("[data-verdict]");
       for (var i = 0; i < vs.length; i++) { vs[i].textContent = ""; vs[i].className = "verdict"; }
       document.getElementById("check-msg").textContent = "";
+      var ms = document.querySelectorAll("[data-model]");
+      for (var j = 0; j < ms.length; j++) ms[j].textContent = "";
     }
     function setVerdict(id, ok) {
       var el = document.querySelector('[data-verdict="' + id + '"]');
@@ -780,6 +800,12 @@
         if (r.items) r.items.forEach(function (ok, i) { setVerdict(qi + "/" + i, ok); });
         else setVerdict(qi, r.answered ? r.right : null);
       });
+      // The model answers of the typed questions, to compare with her own.
+      u.questions.forEach(function (q, qi) {
+        var el = document.querySelector('[data-model="' + qi + '"]');
+        // only where she wrote an answer: one tap must not give all the answers away
+        if (el && q.key && store.get(key(qi)).trim() !== "") el.innerHTML = '<bdi dir="rtl" lang="he">' + escapeHtml(T.unseen.modelLabel) + "</bdi> " + escapeHtml(q.key);
+      });
       document.getElementById("check-msg").innerHTML =
         '<div class="good">' + T.unseen.score(res.right, res.total) + "</div>" +
         '<div class="muted">' + T.unseen.scoreNote + (allAnswered ? "" : " · " + T.unseen.missing) + "</div>";
@@ -810,6 +836,244 @@
       copyForChecking(T.unseen.checkRequest(u, rows));
     });
     bindAction("list", function () { navigate("unseens"); });
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  // ------------------------------------------------------------------
+  // Screens: "like the test" — the parts of the school test in its own format.
+  // Exam (the list of parts), Match and Gaps (marked here; nothing is saved),
+  // Banks and Bank (six sentences from a word bank; saved, checked by Claude).
+  // ------------------------------------------------------------------
+  Screens.exam = function () {
+    if (!hasExam()) { navigate("home"); return; }
+    var P = T.exam.parts;
+    function part(p, buttons) { return buttons ? '<div class="muted part-head">' + T.exam.partHead(p) + "</div>" + buttons : ""; }
+    function btn(action, label) { return '<button class="task" data-action="' + action + '"><span>' + label + "</span></button>"; }
+    render(
+      '<div class="screen top" data-screen="exam">' +
+        "<h2>" + T.exam.title + "</h2>" +
+        '<div class="muted">' + T.exam.intro + "</div>" +
+        '<div class="tasks">' +
+          part(P.reading, hasUnseen() ? btn("unseens", T.exam.readingBtn) : "") +
+          part(P.vocabulary, btn("match", T.exam.matchBtn) + btn("gaps", T.exam.gapsBtn) + (hasBanks() ? btn("banks", T.exam.banksBtn) : "")) +
+          part(P.grammar, hasWriting() ? btn("writing", T.exam.grammarBtn) : "") +
+        "</div>" +
+        '<button class="secondary" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+      "</div>"
+    );
+    ["unseens", "match", "gaps", "banks", "writing", "home"].forEach(function (name) {
+      bindAction(name, function () { navigate(name); });
+    });
+  };
+
+  var BANK_LETTERS = "ABCDEFGHIJKLMNOP";
+  // One matching or gap-filling exercise. It lives in memory only: leaving and
+  // coming back shows the same exercise, "new exercise" makes another.
+  function examScreen(mode) {
+    if (!hasExam()) { navigate("home"); return; }
+    var E = Core.Exam;
+    var st = App.exam[mode];
+    var page = Core.Selector.page(S().settings);
+    // a new exercise also when the practised page was changed in Settings
+    if (!st || st.page !== page || st.set.words.length !== CONFIG.EXAM_SET) {
+      st = App.exam[mode] = { page: page, set: E.create(S().settings, Math.random), answers: {}, checked: false, shown: false };
+    }
+    if (st.set.words.length !== CONFIG.EXAM_SET) { navigate("exam"); return; }
+    var set = st.set;
+    function word(id) { return Core.byId[id]; }
+    function select(id) {
+      var opts = '<option value="">' + escapeHtml(T.exam.choose) + "</option>" + set.bank.map(function (bid, i) {
+        var label = mode === "match" ? BANK_LETTERS.charAt(i) : word(bid).en;
+        return '<option value="' + escapeHtml(bid) + '"' + (st.answers[id] === bid ? " selected" : "") + ">" + escapeHtml(label) + "</option>";
+      }).join("");
+      return '<select data-word="' + escapeHtml(id) + '" dir="ltr" lang="en">' + opts + "</select>";
+    }
+    function tail(id) { return ' <span class="verdict" data-verdict="' + escapeHtml(id) + '"></span><span class="answer" data-answer="' + escapeHtml(id) + '"></span>'; }
+    var rows, sheet;
+    if (mode === "match") {
+      rows = set.words.map(function (id, i) {
+        return '<div class="xrow"><span class="xn">' + (i + 1) + ".</span>" + select(id) + "<b>" + escapeHtml(word(id).en) + "</b>" + tail(id) + "</div>";
+      }).join("");
+      var defs = set.bank.map(function (bid, i) {
+        return '<div class="xdef"><b>' + BANK_LETTERS.charAt(i) + ".</b> " + escapeHtml(E.def(bid)) + "</div>";
+      }).join("");
+      sheet = "<h3>" + escapeHtml(T.exam.matchTitle) + "</h3>" +
+        "<p>" + escapeHtml(T.exam.matchInstruction) + "</p>" +
+        '<div class="xcols"><div><div class="xhead">' + escapeHtml(T.exam.wordHead) + "</div>" + rows + "</div>" +
+        '<div><div class="xhead">' + escapeHtml(T.exam.defHead) + "</div>" + defs + "</div></div>";
+    } else {
+      rows = set.words.map(function (id, i) {
+        var parts = E.gap(id).split("___");
+        return '<div class="xrow gap"><span class="xn">' + (i + 1) + ".</span><span>" +
+          escapeHtml(parts[0]) + select(id) + escapeHtml(parts.slice(1).join("___")) + tail(id) + "</span></div>";
+      }).join("");
+      sheet = "<p><b>" + escapeHtml(T.exam.gapsInstruction) + "</b></p>" +
+        '<div class="bank">' + set.bank.map(function (bid) { return "<span>" + escapeHtml(word(bid).en) + "</span>"; }).join(" • ") + "</div>" + rows;
+    }
+    render(
+      '<div class="screen top" data-screen="' + mode + '">' +
+        '<div class="card writing">' +
+          '<div class="sheet" lang="en"><p><b>VOCABULARY</b></p>' + sheet + "</div>" +
+          '<div class="row">' +
+            '<button data-action="check">' + T.exam.checkBtn + "</button>" +
+            '<button class="secondary" data-action="show">' + T.exam.showBtn + "</button>" +
+            '<button class="secondary" data-action="new">' + T.exam.newBtn + "</button>" +
+          "</div>" +
+          '<div id="check-msg" aria-live="polite"></div>' +
+        "</div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="exam">' + T.exam.backBtn + "</button>" +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+    function paint() {
+      var res = E.mark(set, st.answers);
+      set.words.forEach(function (id) {
+        var v = document.querySelector('[data-verdict="' + id + '"]');
+        var a = document.querySelector('[data-answer="' + id + '"]');
+        var ok = res.items[id];
+        v.textContent = !st.checked || ok === null ? "" : ok ? "✓" : "✗";
+        v.className = "verdict" + (!st.checked || ok === null ? "" : ok ? " ok" : " no");
+        var right = mode === "match" ? BANK_LETTERS.charAt(set.bank.indexOf(id)) : word(id).en;
+        a.textContent = st.shown && ok !== true ? " " + T.exam.answerIs(right) : "";
+      });
+      var msg = document.getElementById("check-msg");
+      if (!st.checked) { msg.innerHTML = ""; return; }
+      var missing = set.words.some(function (id) { return res.items[id] === null; });
+      msg.innerHTML = '<div class="good">' + (res.right === res.total ? T.exam.perfect : T.exam.score(res.right, res.total)) + "</div>" +
+        (missing ? '<div class="muted">' + T.exam.missing + "</div>" : "");
+    }
+    var sels = document.querySelectorAll("select[data-word]");
+    for (var i = 0; i < sels.length; i++) {
+      sels[i].addEventListener("change", function (ev) {
+        st.answers[ev.currentTarget.getAttribute("data-word")] = ev.currentTarget.value;
+        st.checked = false; st.shown = false; // a changed answer is no longer "checked"
+        paint();
+      });
+    }
+    paint();
+    bindAction("check", function () { st.checked = true; paint(); });
+    bindAction("show", function () { st.checked = true; st.shown = true; paint(); });
+    bindAction("new", function () { App.exam[mode] = null; examScreen(mode); window.scrollTo(0, 0); });
+    bindAction("exam", function () { navigate("exam"); });
+    bindAction("home", function () { navigate("home"); });
+  }
+  Screens.match = function () { examScreen("match"); };
+  Screens.gaps = function () { examScreen("gaps"); };
+
+  function bankSentences(bank) {
+    var out = [];
+    for (var n = 0; n < CONFIG.BANK_SENTENCES; n++) out.push(App.writing.get(Core.Exam.bankKey(bank.id, n)));
+    return out;
+  }
+  Screens.banks = function () {
+    if (!hasBanks()) { navigate("home"); return; }
+    App.writing.load(); // another open copy of the app may have saved since
+    var items = Core.Exam.banks.map(function (b, i) {
+      var started = bankSentences(b).some(function (x) { return x !== ""; });
+      return '<button class="task" data-task="' + escapeHtml(b.id) + '">' +
+        "<span>" + '<span class="num">' + T.exam.bankNumber(i + 1) + "</span> " +
+          en(b.items.slice(0, 4).map(function (id) { return Core.byId[id].en; }).join(", ") + "...") + "</span>" +
+        (started ? '<span class="muted">' + T.writing.started + "</span>" : "") +
+      "</button>";
+    }).join("");
+    render(
+      '<div class="screen top" data-screen="banks">' +
+        "<h2>" + T.exam.banksTitle + "</h2>" +
+        '<div class="muted">' + T.exam.banksIntro + "</div>" +
+        (App.writing.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
+        '<div class="tasks">' + items + "</div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="exam">' + T.exam.backBtn + "</button>" +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+    var btns = document.querySelectorAll("[data-task]");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function (ev) { navigate("bank&task=" + ev.currentTarget.getAttribute("data-task")); });
+    }
+    bindAction("exam", function () { navigate("exam"); });
+    bindAction("home", function () { navigate("home"); });
+  };
+
+  Screens.bank = function () {
+    if (!hasBanks()) { navigate("home"); return; }
+    App.writing.load();
+    var m = /task=([a-z0-9-]+)/.exec(location.hash);
+    var bank = m ? Core.Exam.bank(m[1]) : null;
+    if (!bank) { navigate("banks"); return; }
+    var E = Core.Exam;
+    function name(id) { return Core.byId[id].en; }
+    var rows = "";
+    for (var n = 0; n < CONFIG.BANK_SENTENCES; n++) {
+      rows += '<div class="q"><div class="qhead">' + (n + 1) + ".</div>" +
+        '<textarea class="short" data-sentence="' + n + '" dir="ltr" lang="en" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" ' +
+          'maxlength="' + CONFIG.WRITING_MAX_CHARS + '" placeholder="' + escapeHtml(T.exam.sentencePlaceholder) + '"></textarea>' +
+        '<div class="muted used" data-used="' + n + '" dir="rtl"></div></div>';
+    }
+    render(
+      '<div class="screen top" data-screen="bank">' +
+        '<div class="card writing">' +
+          '<div class="sheet" lang="en">' +
+            "<h3>" + escapeHtml(T.exam.bankTitle) + "</h3>" +
+            "<p>" + escapeHtml(T.exam.bankInstruction) + "</p>" +
+            '<div class="bank">' + bank.items.map(function (id) { return '<span data-item="' + escapeHtml(id) + '">' + escapeHtml(name(id)) + "</span>"; }).join(" • ") + "</div>" +
+          "</div>" +
+          (App.writing.blocked ? '<div class="muted">' + T.writing.blocked + "</div>" : "") +
+          '<div id="save-status" class="save-status" aria-live="polite"></div>' +
+          rows +
+          '<div class="muted" id="bank-count"></div>' +
+          '<div class="row"><button data-action="copy">' + T.writing.copyBtn + "</button></div>" +
+          '<div id="copy-msg" class="muted" aria-live="polite"></div>' +
+          '<div id="copy-manual-box"></div>' +
+        "</div>" +
+        '<div class="row">' +
+          '<button class="secondary" data-action="list">' + T.exam.allBanksBtn + "</button>" +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
+      "</div>"
+    );
+    var boxes = document.querySelectorAll("[data-sentence]");
+    function values() {
+      var out = [];
+      for (var i = 0; i < boxes.length; i++) out.push(boxes[i].value);
+      return out;
+    }
+    function paint() {
+      var rep = E.bankReport(bank, values());
+      rep.rows.forEach(function (ids, n) {
+        var el = document.querySelector('[data-used="' + n + '"]');
+        if (boxes[n].value.trim() === "") { el.innerHTML = ""; return; }
+        el.innerHTML = ids.length ? T.exam.usedNote(en(ids.map(name).join(", "))) + (ids.length === CONFIG.BANK_PER_SENTENCE ? " ✓" : "") : T.exam.usedNone;
+      });
+      var seen = {};
+      rep.rows.forEach(function (ids) { ids.forEach(function (id) { seen[id] = true; }); });
+      bank.items.forEach(function (id) {
+        document.querySelector('[data-item="' + id + '"]').className = seen[id] ? "done" : "";
+      });
+      document.getElementById("bank-count").innerHTML = T.exam.bankCount(rep.once, bank.items.length) +
+        (rep.repeated.length ? "<br />" + T.exam.repeated(en(rep.repeated.map(name).join(", "))) : "");
+    }
+    for (var b = 0; b < boxes.length; b++) {
+      boxes[b].value = App.writing.get(E.bankKey(bank.id, b));
+      boxes[b].addEventListener("input", function (ev) {
+        saveText(E.bankKey(bank.id, Number(ev.currentTarget.getAttribute("data-sentence"))), ev.currentTarget.value);
+        paint();
+      });
+    }
+    paint();
+    bindAction("copy", function () {
+      var vals = values().map(function (x) { return x.trim(); });
+      if (vals.every(function (x) { return x === ""; })) {
+        document.getElementById("copy-manual-box").innerHTML = "";
+        document.getElementById("copy-msg").textContent = T.exam.emptyNote;
+        return;
+      }
+      copyForChecking(T.exam.bankRequest(bank.items.map(name), vals));
+    });
+    bindAction("list", function () { navigate("banks"); });
     bindAction("home", function () { navigate("home"); });
   };
 

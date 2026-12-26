@@ -1,7 +1,7 @@
 "use strict";
 // Pure logic, no DOM. UMD: module.exports under Node, window.VocabCore in the
 // browser. Sections, in order: CONFIG, Text, Progress, Distractors, Selector,
-// Round, Storage, Writing, Unseen, Stats.
+// Round, Storage, Writing, Unseen, Exam, Stats.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./words.js"));
   else root.VocabCore = factory(root.VocabWords);
@@ -32,10 +32,16 @@
     WRITING_MAX_CHARS: 3000, // longest saved text per task
     WRITING_KEY: "vocab.writing.v1", // the pupil's texts: a separate key, so they never touch the word progress
     WRITING_SCHEMA: 1,
-    // The unseen (reading) screens are built but parked: Marat is waiting for
-    // last year's test and the teacher's instructions before deciding their
-    // form (2026-12-25). While false they are not offered and not reachable.
-    UNSEEN_ENABLED: false
+    // Reading (unseen) in the format of the school test: a text with numbered
+    // lines and questions that name the lines. Switched on 2026-12-26, after
+    // Marat sent the previous test. Only texts written for this app are shown.
+    UNSEEN_ENABLED: true,
+    UNSEEN_LINE_CHARS: 66,   // longest printed line of a reading text; the line numbers depend on it
+    UNSEEN_NUMBER_EVERY: 5,  // which line numbers are printed bold (all are shown)
+    // "Test format" vocabulary exercises (from the school test)
+    EXAM_SET: 10,            // words in one matching / gap-filling exercise
+    BANK_SENTENCES: 6,       // sentences in the "write six sentences" exercise
+    BANK_PER_SENTENCE: 2     // bank items each sentence must use
   };
 
   var byId = {};
@@ -637,8 +643,36 @@
     return u && typeof u.id === "string" && typeof u.title === "string" && Array.isArray(u.text) && Array.isArray(u.questions) &&
       u.questions.every(function (q) { return q && UNSEEN_TYPES.indexOf(q.type) !== -1; });
   });
+  // Breaks a text into the printed lines the questions refer to. Pure and
+  // fixed-width, so "lines 7-10" means the same on every screen. A paragraph in
+  // capitals is a sub-heading and takes one numbered line, as in the test.
+  function wrapLines(paragraphs) {
+    var out = [];
+    paragraphs.forEach(function (p, pi) {
+      var sub = p === p.toUpperCase();
+      var words = String(p).split(/\s+/).filter(Boolean), line = "", first = true;
+      function push() {
+        out.push({ n: out.length + 1, text: line, sub: sub, first: first && pi > 0 });
+        first = false; line = "";
+      }
+      words.forEach(function (w) {
+        if (line !== "" && (line + " " + w).length > CONFIG.UNSEEN_LINE_CHARS) push();
+        line = line === "" ? w : line + " " + w;
+      });
+      if (line !== "") push();
+    });
+    return out;
+  }
   var Unseen = {
     texts: unseenTexts,
+    // The texts offered on screen: only those whose text is in the app.
+    shown: unseenTexts.filter(function (u) { return u.text.length > 0; }),
+    lines: function (u) { return wrapLines(u.text); },
+    // "(lines 7-10)" for a question, or "" if it names no lines
+    lineRef: function (q) {
+      if (!Array.isArray(q.lines)) return "";
+      return q.lines[0] === q.lines[1] ? "line " + q.lines[0] : "lines " + q.lines[0] + "-" + q.lines[1];
+    },
     text: function (id) {
       for (var i = 0; i < unseenTexts.length; i++) if (unseenTexts[i].id === id) return unseenTexts[i];
       return null;
@@ -684,6 +718,108 @@
   };
 
   // ------------------------------------------------------------------
+  // Exam — vocabulary exercises in the format of the school test: match words
+  // to English definitions, fill gaps from a word bank, and write sentences
+  // with two bank items each. Content is in words.js (exam, examAvoid, banks).
+  // ------------------------------------------------------------------
+  var examData = (Words.exam && typeof Words.exam === "object") ? Words.exam : {};
+  var examWords = Words.list.filter(function (w) {
+    var e = examData[w.id];
+    return e && typeof e.def === "string" && typeof e.gap === "string" && e.gap.indexOf("___") !== -1;
+  });
+  var bankSets = (Array.isArray(Words.banks) ? Words.banks : []).filter(function (b) {
+    return b && typeof b.id === "string" && Array.isArray(b.items) && b.items.every(function (id) { return !!byId[id]; });
+  });
+  function pairIn(list, a, b) {
+    return (list || []).some(function (g) { return g.indexOf(a) !== -1 && g.indexOf(b) !== -1; });
+  }
+  function shareHebrew(a, b) {
+    return a.he.some(function (h) { return b.he.indexOf(h) !== -1; });
+  }
+  // One word form as a pattern: charge -> charge(s|d), charging; carry -> carries.
+  function formPattern(word, verb) {
+    if (word === "*") return "[a-z']+(?:\\s+[a-z']+)?"; // one or two words in between
+    var w = word.toLowerCase().replace(/[^a-z'-]/g, "");
+    var out;
+    if (/[^aeiou]e$/.test(w)) out = w.slice(0, -1) + "(?:e|es|ed|ing)";
+    else if (/e$/.test(w)) out = w + (verb ? "(?:s|d|ing)?" : "s?"); // lie -> lied, agree -> agreed; but fee is not "feed"
+    else if (/[^aeiou]y$/.test(w)) out = w.slice(0, -1) + "(?:y|ies|ied|ying)";
+    else out = w + "(?:s|es|ed|ing)?";
+    return out.replace(/-/g, "[\\s-]?");                          // hi-tech, hi tech, hitech
+  }
+  var Exam = {
+    words: examWords,
+    def: function (id) { return examData[id] ? examData[id].def : ""; },
+    gap: function (id) { return examData[id] ? examData[id].gap : ""; },
+    // Two words that must not share an exercise: one could fairly answer for the other.
+    clash: function (a, b) {
+      return pairIn(Words.avoid, a.id, b.id) || pairIn(Words.examAvoid, a.id, b.id) || shareHebrew(a, b);
+    },
+    // -> CONFIG.EXAM_SET words of the practised page (all pages if it has too
+    // few with exam content), no two of which clash; [] if there are not enough.
+    pick: function (settings, rng) {
+      var page = Selector.page(settings);
+      var pool = examWords.filter(function (w) { return page === 0 || w.page === page; });
+      if (pool.length < CONFIG.EXAM_SET) pool = examWords;
+      var out = [];
+      shuffle(pool, rng).forEach(function (w) {
+        if (out.length < CONFIG.EXAM_SET && !out.some(function (o) { return Exam.clash(o, w); })) out.push(w);
+      });
+      return out.length === CONFIG.EXAM_SET ? out : [];
+    },
+    // An exercise: the words in asking order, and `bank`, the same words in the
+    // order their definitions (or the bank) are printed.
+    create: function (settings, rng) {
+      var words = Exam.pick(settings, rng);
+      return { words: words.map(function (w) { return w.id; }), bank: shuffle(words, rng).map(function (w) { return w.id; }) };
+    },
+    // answers: { wordId: chosen wordId } -> { right, total, items: { wordId: true|false|null } }
+    mark: function (set, answers) {
+      var out = { right: 0, total: set.words.length, items: {} };
+      set.words.forEach(function (id) {
+        var a = answers ? answers[id] : "";
+        out.items[id] = a ? a === id : null;
+        if (a === id) out.right += 1;
+      });
+      return out;
+    },
+    banks: bankSets,
+    bank: function (id) {
+      for (var i = 0; i < bankSets.length; i++) if (bankSets[i].id === id) return bankSets[i];
+      return null;
+    },
+    bankKey: function (id, n) { return "b/" + id + "/" + n; },
+    // Which bank items a sentence uses (roughly: regular verb and plural forms,
+    // plus the forms listed in words.js). -> array of word ids
+    used: function (sentence, itemIds) {
+      var s = " " + String(sentence == null ? "" : sentence).toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'") + " ";
+      return itemIds.filter(function (id) {
+        var w = byId[id];
+        if (!w) return false;
+        var forms = [w.en].concat(w.alt || [], (Words.forms && Words.forms[id]) || []);
+        return forms.some(function (f) {
+          var verb = w.pos === "v" || w.pos === "phr";
+          var parts = f.split(/\s+/).map(function (x) { return formPattern(x, verb); });
+          return new RegExp("[^a-z]" + parts.join("[\\s-]+") + "[^a-z]").test(s);
+        });
+      });
+    },
+    // sentences: array of strings -> { rows: [[ids]], once: n, repeated: [ids] }
+    // `once` counts the items used in exactly one sentence.
+    bankReport: function (bank, sentences) {
+      var seen = {}, rows = [];
+      for (var i = 0; i < CONFIG.BANK_SENTENCES; i++) {
+        var ids = Exam.used(sentences[i] || "", bank.items);
+        ids.forEach(function (id) { seen[id] = (seen[id] || 0) + 1; });
+        rows.push(ids);
+      }
+      var once = 0, repeated = [];
+      bank.items.forEach(function (id) { if (seen[id] === 1) once += 1; else if (seen[id] > 1) repeated.push(id); });
+      return { rows: rows, once: once, repeated: repeated };
+    }
+  };
+
+  // ------------------------------------------------------------------
   // Stats
   // ------------------------------------------------------------------
   var Stats = {
@@ -705,6 +841,6 @@
     CONFIG: CONFIG, Words: Words, pages: PAGES, byId: byId, Text: Text, Progress: Progress,
     Distractors: Distractors, Selector: Selector, Round: Round,
     Storage: Storage, freshState: freshState, upgrade: upgrade, Stats: Stats, shuffle: shuffle,
-    Writing: Writing, WritingStore: WritingStore, Unseen: Unseen
+    Writing: Writing, WritingStore: WritingStore, Unseen: Unseen, Exam: Exam
   };
 });
