@@ -44,6 +44,16 @@ parts and question types. The word training (rounds, cards, word list) is unchan
 - **Grammar (20):** the Past Simple writing tasks, now nine (the ninth is the task of
   the previous test).
 
+**Irregular verbs (added 2026-12-26, version 0.5.0).** The 75 verbs of the school
+book's "Irregular Verbs" page, in the book's 16 groups (`VERB_GROUPS` in `words.js`).
+Screen "פעלים 🔁": the list, and rounds of ten in three modes: choose from four (both
+directions mixed), type present → past, type past → present. Wrong options for
+"present → past" include the usual mistakes ("sayed", "broked"). A missed verb is
+asked once more at the end for no score. Nothing is saved except the list of missed
+verbs (a string under `v/weak` in the `WritingStore`), which the next round starts
+with. No coins, no effect on the word progress. The writing counter has its own,
+longer list of past forms in `core.js`; "bit" counts there except after "a" / "little".
+
 ## Published
 
 - Live app: https://marvol26.github.io/vocab-words/ (GitHub Pages, deploys from
@@ -56,16 +66,16 @@ parts and question types. The word training (rounds, cards, word list) is unchan
 - `words.js` — the content: `[en, [he...], pos, marked]` rows per page, plus `FAMILIES`
   (look-alikes offered as wrong options for each other) and `AVOID` (same
   meaning — never offered against each other). Also `WRITING` (writing tasks),
-  `UNSEENS` (reading texts), `EXAM`, `EXAM_AVOID`, `BANKS`, `FORMS` (test-format vocabulary). UMD (`window.VocabWords`).
+  `UNSEENS` (reading texts), `EXAM`, `EXAM_AVOID`, `BANKS`, `FORMS` (test-format vocabulary), `VERB_GROUPS` (irregular verbs). UMD (`window.VocabWords`).
 - `core.js` — pure logic, no DOM, UMD (`window.VocabCore`). Sections: `CONFIG`
   (every tunable number), `Text` (typed-answer normalising), `Progress`
   (per-word streaks per direction), `Distractors`, `Selector`, `Round`,
   `Storage` (localStorage, mutate-a-clone-then-write), `Writing` + `WritingStore`
   (typed texts under their own key `vocab.writing.v1`, never in `vocab.v1`),
-  `Unseen` (numbered lines, marking), `Exam` (test-format vocabulary), `Stats`.
+  `Unseen` (numbered lines, marking), `Exam` (test-format vocabulary), `Verbs` (irregular verbs rounds), `Stats`.
 - `strings.js` — `window.VocabText = { T, escapeHtml, en, bdi }`. Every
   user-visible string is in `T`.
-- `app.js` — hash router (`#screen=home|round|summary|cards|words|settings|writing|write&task=<id>|exam|match|gaps|banks|bank&task=<id>|unseens|unseen&task=<id>`),
+- `app.js` — hash router (`#screen=home|round|summary|cards|words|settings|writing|write&task=<id>|exam|match|gaps|banks|bank&task=<id>|unseens|unseen&task=<id>|verbs|verbround`),
   screens, WebAudio blips, `speechSynthesis` for the English word (on-device,
   no network).
 - `sw.js`, `tools/bump-version.js`, `tests/deploy-contract.test.js` — copied

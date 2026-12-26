@@ -148,6 +148,13 @@
   .card.writing .q .verdict.ok { color: #1f9d57; }
   .card.writing .q .verdict.no { color: #b3261e; }
   .card.writing .q.think .qhead { color: #1f9d57; }
+  /* Irregular verbs: the book's list */
+  .vlist { width: min(94vw, 720px); display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0.8rem; text-align: start; }
+  .vgroup { background: #fff; border-radius: 16px; padding: 0.7rem 0.9rem; border: 3px solid #E4E8F0; }
+  .vgroup .vname { font-weight: bold; color: var(--primary); margin-bottom: 0.3rem; text-align: left; }
+  .vgroup .vrow { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.12rem 0; direction: ltr; }
+  .vgroup .vrow .muted { direction: rtl; font-size: 0.9rem; }
+  .bad { color: #b3261e; font-weight: bold; font-size: 1.2rem; }
   /* Reading text with numbered lines, as in the school test */
   .card.writing .lined { overflow-x: auto; font-size: clamp(0.5rem, 2.2vw, 1.08rem); line-height: 1.55; padding-bottom: 0.3rem; }
   .card.writing .lined .ln { display: flex; gap: 0.7em; white-space: nowrap; }

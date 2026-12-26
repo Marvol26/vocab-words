@@ -842,3 +842,135 @@ test("writing store: reloading after the device emptied its storage keeps the te
   assert.ok(w.set("last-birthday", "We ate cake.").ok);
   assert.deepEqual(JSON.parse(b.mem[CONFIG.WRITING_KEY]).texts, { "new-experience": "I tried sushi.", "last-birthday": "We ate cake." });
 });
+
+// ---------------- Verbs ----------------
+test("verbs: the book's list - 75 verbs in 16 groups, no verb twice, Hebrew for each", function () {
+  var V = Core.Verbs;
+  assert.equal(V.groups.length, 16);
+  assert.equal(V.list.length, 75);
+  var bases = {}, pasts = {};
+  V.list.forEach(function (v) {
+    assert.match(v.base, /^[a-z]+$/);
+    assert.match(v.past, /^[a-z]+$/);
+    assert.ok(/[\u0590-\u05FF]/.test(v.he), v.base);
+    assert.ok(!bases[v.base], "twice: " + v.base);
+    assert.ok(!pasts[v.past], "two verbs with the past form " + v.past);
+    bases[v.base] = true; pasts[v.past] = true;
+    assert.equal(V.byBase(v.base), v);
+  });
+  V.groups.filter(function (g) { return g.name === "stay the same"; })[0].verbs.forEach(function (v) { assert.equal(v.base, v.past); });
+  [["say", "said"], ["break", "broke"], ["bite", "bit"], ["lie", "lay"], ["go", "went"], ["teach", "taught"], ["read", "read"]].forEach(function (p) {
+    assert.equal(V.byBase(p[0]).past, p[1]);
+  });
+  assert.equal(V.byBase("constructor"), null);
+  assert.equal(V.byBase("nope"), null);
+});
+
+test("verbs: a round has ten different verbs, starts with missed ones, and every choice has one right answer", function () {
+  var V = Core.Verbs;
+  for (var seed = 1; seed <= 200; seed++) {
+    var mode = V.modes[seed % 3];
+    var weak = ["say", "break", "lie", "nope", "go", "buy", "win", "cut"];
+    var r = V.create(mode, weak, seeded(seed));
+    assert.equal(r.items.length, CONFIG.VERB_ROUND);
+    var seen = {};
+    r.items.forEach(function (it) {
+      assert.ok(V.byBase(it.base) && !seen[it.base], it.base);
+      seen[it.base] = true;
+      assert.equal(it.retry, false);
+      var verb = V.byBase(it.base);
+      // "cut - cut" is never asked towards the base form: the word shown would be the answer
+      if (verb.base === verb.past) assert.equal(it.dir, "toPast", it.base);
+      if (mode === "choice") {
+        // no made-up wrong form that is a real word, and none that is another verb's form
+        it.options.forEach(function (o) {
+          assert.ok(["lied", "costed", "waked", "seed", "sawed", "felled", "founded", "singed", "putted"].indexOf(o) === -1, it.base + ": " + o);
+        });
+        if (it.dir === "toBase") {
+          var sameLetter = V.list.filter(function (o) { return o !== verb && o.base.charAt(0) === verb.base.charAt(0); }).length;
+          var shown = it.options.filter(function (o) { return o !== verb.base && o.charAt(0) === verb.base.charAt(0); }).length;
+          assert.equal(shown, Math.min(sameLetter, CONFIG.OPTIONS - 1), it.base + ": the first letter gives the answer away");
+        }
+        assert.equal(it.kind, "choice");
+        assert.equal(it.options.length, CONFIG.OPTIONS);
+        assert.equal(new Set(it.options).size, CONFIG.OPTIONS, it.base + ": repeated option");
+        assert.equal(it.options.filter(function (o) { return V.check(it, o); }).length, 1, it.base + ": " + it.options.join(","));
+      } else {
+        assert.equal(it.kind, "typed");
+        assert.equal(it.dir, mode);
+      }
+    });
+    var weakIn = r.items.filter(function (it) { return weak.indexOf(it.base) !== -1; }).length;
+    assert.ok(weakIn >= CONFIG.VERB_WEAK_PER_ROUND, "missed verbs come back: " + weakIn);
+  }
+  assert.equal(V.create("toPast", null, seeded(3)).items.length, CONFIG.VERB_ROUND);
+});
+
+test("verbs: checking a typed answer, and the usual wrong forms as options", function () {
+  var V = Core.Verbs;
+  var toPast = { base: "break", dir: "toPast", kind: "typed" };
+  assert.equal(V.shown(toPast), "break");
+  assert.equal(V.answer(toPast), "broke");
+  assert.equal(V.check(toPast, " Broke "), true);
+  assert.equal(V.check(toPast, "breaked"), false);
+  assert.equal(V.check(toPast, "broked"), false);
+  assert.equal(V.check(toPast, ""), false);
+  assert.equal(V.check(toPast, null), false);
+  var toBase = { base: "lie", dir: "toBase", kind: "typed" };
+  assert.equal(V.shown(toBase), "lay");
+  assert.equal(V.check(toBase, "lie"), true);
+  assert.equal(V.check(toBase, "lay"), false);
+  assert.equal(V.check(toPast, "broke."), true);
+  assert.equal(V.check(toBase, "to lie"), true);
+  assert.equal(V.check(toBase, "to"), false);
+  assert.equal(V.check(toPast, "to broke"), false);
+  assert.equal(V.overPast("began"), "beganned");
+  // past -> present: the same-form verbs she missed do not use up the places of her other misses
+  for (var w = 1; w <= 50; w++) {
+    var rr = V.create("toBase", ["cut", "read", "put", "hit", "let", "say"], seeded(w));
+    assert.ok(rr.items.some(function (it) { return it.base === "say"; }), "seed " + w);
+  }
+  assert.equal(V.regular("cut"), "cutted");
+  assert.equal(V.regular("run"), "runned");
+  assert.equal(V.regular("swim"), "swimmed");
+  assert.equal(V.regular("begin"), "beginned");
+  assert.equal(V.regular("keep"), "keeped");
+  assert.equal(V.regular("draw"), "drawed");
+  assert.equal(V.overPast("got"), "gotted");
+  // lie -> "lied" is a real past form (of the other "lie"): never shown as wrong
+  for (var s = 1; s <= 50; s++) assert.equal(V.options(V.byBase("lie"), "toPast", seeded(s)).indexOf("lied"), -1);
+  assert.equal(V.regular("say"), "sayed");
+  assert.equal(V.regular("fly"), "flied");
+  assert.equal(V.regular("drive"), "drived");
+  assert.equal(V.overPast("broke"), "broked");
+  assert.equal(V.overPast("went"), "wented");
+  var opts = V.options(V.byBase("say"), "toPast", seeded(1));
+  assert.ok(opts.indexOf("said") !== -1 && opts.indexOf("sayed") !== -1);
+});
+
+test("verbs: the list of missed verbs - newest first, a right answer removes, unknown text is ignored", function () {
+  var V = Core.Verbs;
+  assert.deepEqual(V.parseWeak("say,break,nope,say,,constructor"), ["say", "break"]);
+  assert.deepEqual(V.parseWeak(""), []);
+  assert.deepEqual(V.parseWeak(null), []);
+  assert.deepEqual(V.nextWeak(["say", "break"], "go", false), ["go", "say", "break"]);
+  assert.deepEqual(V.nextWeak(["say", "break"], "break", false), ["break", "say"]);
+  assert.deepEqual(V.nextWeak(["say", "break"], "say", true), ["break"]);
+  assert.deepEqual(V.nextWeak(["say"], "nope", false), ["say"]);
+  var long = V.list.map(function (v) { return v.base; });
+  assert.equal(V.nextWeak(long, "say", false).length, CONFIG.VERB_WEAK_MAX);
+  // kept in the texts store as an ordinary string, next to the texts
+  var store = new Core.WritingStore(memBackend()).load();
+  store.set("unforgettable-day", "I went.");
+  store.set(V.weakKey, ["say", "go"].join(","));
+  assert.deepEqual(V.parseWeak(new Core.WritingStore(store.backend).load().get(V.weakKey)), ["say", "go"]);
+  assert.equal(store.get("unforgettable-day"), "I went.");
+});
+
+test("writing: 'bit' counts as a past verb, 'a bit' does not", function () {
+  var c = Core.Writing.count;
+  assert.deepEqual(c("The dog bit me."), { positive: 1, negative: 0, question: 0 });
+  assert.deepEqual(c("It is a bit cold. I am a little bit sad."), { positive: 0, negative: 0, question: 0 });
+  assert.deepEqual(c("Every bit helps. It is one bit of news. Bit by bit."), { positive: 0, negative: 0, question: 0 });
+  assert.deepEqual(c("A snake bit him."), { positive: 1, negative: 0, question: 0 });
+});

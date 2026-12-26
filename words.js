@@ -745,6 +745,29 @@
     "roll": ["rolled", "rolling"]
   };
 
+  // ------------------------------------------------------------------
+  // Irregular verbs: the list of the school book (photo, 2026-12-26), in the
+  // book's own groups and order. [base form, Past Simple, Hebrew].
+  // ------------------------------------------------------------------
+  var VERB_GROUPS = [
+    ["i \u2192 a", [["begin", "began", "להתחיל"], ["drink", "drank", "לשתות"], ["give", "gave", "לתת"], ["sing", "sang", "לשיר"], ["sit", "sat", "לשבת"], ["swim", "swam", "לשחות"]]],
+    ["-ew", [["blow", "blew", "לנשוף"], ["draw", "drew", "לצייר"], ["fly", "flew", "לעוף"], ["grow", "grew", "לגדול"], ["know", "knew", "לדעת"], ["throw", "threw", "לזרוק"]]],
+    ["long o (o - e)", [["break", "broke", "לשבור"], ["choose", "chose", "לבחור"], ["drive", "drove", "לנהוג"], ["ride", "rode", "לרכוב"], ["speak", "spoke", "לדבר"], ["steal", "stole", "לגנוב"], ["wake", "woke", "להתעורר"], ["write", "wrote", "לכתוב"]]],
+    ["-ought", [["bring", "brought", "להביא"], ["buy", "bought", "לקנות"], ["fight", "fought", "להילחם"], ["think", "thought", "לחשוב"]]],
+    ["-aught", [["catch", "caught", "לתפוס"], ["teach", "taught", "ללמד"]]],
+    ["-t", [["feel", "felt", "להרגיש"], ["keep", "kept", "לשמור"], ["leave", "left", "לעזוב"], ["mean", "meant", "להתכוון"], ["sleep", "slept", "לישון"], ["sweep", "swept", "לטאטא"]]],
+    ["short o", [["forget", "forgot", "לשכוח"], ["get", "got", "לקבל"], ["shoot", "shot", "לירות"]]],
+    ["o \u2192 long a (a - e)", [["become", "became", "להפוך ל..."], ["come", "came", "לבוא"]]],
+    ["a \u2192 oo", [["stand", "stood", "לעמוד"], ["understand", "understood", "להבין"]]],
+    ["-ell \u2192 -old", [["sell", "sold", "למכור"], ["tell", "told", "לספר"]]],
+    ["-ay \u2192 -aid", [["pay", "paid", "לשלם"], ["say", "said", "לומר"]]],
+    ["short e", [["fall", "fell", "ליפול"], ["feed", "fed", "להאכיל"], ["hold", "held", "להחזיק"], ["meet", "met", "לפגוש"]]],
+    ["-ear \u2192 -ore", [["tear", "tore", "לקרוע"], ["wear", "wore", "ללבוש"]]],
+    ["d \u2192 t", [["build", "built", "לבנות"], ["lend", "lent", "להלוות"], ["send", "sent", "לשלוח"], ["spend", "spent", "לבלות, להוציא כסף"]]],
+    ["stay the same", [["cost", "cost", "לעלות (מחיר)"], ["cut", "cut", "לחתוך"], ["hit", "hit", "להכות"], ["hurt", "hurt", "לפגוע, לכאוב"], ["let", "let", "להרשות"], ["put", "put", "לשים"], ["read", "read", "לקרוא"], ["shut", "shut", "לסגור"]]],
+    ["others", [["bite", "bit", "לנשוך"], ["do", "did", "לעשות"], ["eat", "ate", "לאכול"], ["find", "found", "למצוא"], ["go", "went", "ללכת"], ["have", "had", "יש ל..."], ["hear", "heard", "לשמוע"], ["lie", "lay", "לשכב"], ["lose", "lost", "לאבד, להפסיד"], ["take", "took", "לקחת"], ["make", "made", "להכין, לעשות"], ["run", "ran", "לרוץ"], ["see", "saw", "לראות"], ["win", "won", "לנצח"]]]
+  ];
+
   function idOf(en) { return en.replace(/\s+/g, "-"); }
 
   var list = [];
@@ -780,6 +803,9 @@
     examAvoid: EXAM_AVOID.map(function (p) { return p.map(idByEn); }),
     banks: BANKS.map(function (b) { return { id: b.id, items: b.items.map(idByEn) }; }),
     forms: byEnKeys(FORMS, function (v) { return v; }),
+    verbGroups: VERB_GROUPS.map(function (g) {
+      return { name: g[0], verbs: g[1].map(function (v) { return { base: v[0], past: v[1], he: v[2], group: g[0] }; }) };
+    }),
     idOf: idOf
   };
 });

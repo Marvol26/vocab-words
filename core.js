@@ -1,7 +1,7 @@
 "use strict";
 // Pure logic, no DOM. UMD: module.exports under Node, window.VocabCore in the
 // browser. Sections, in order: CONFIG, Text, Progress, Distractors, Selector,
-// Round, Storage, Writing, Unseen, Exam, Stats.
+// Round, Storage, Writing, Unseen, Exam, Verbs, Stats.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./words.js"));
   else root.VocabCore = factory(root.VocabWords);
@@ -41,7 +41,12 @@
     // "Test format" vocabulary exercises (from the school test)
     EXAM_SET: 10,            // words in one matching / gap-filling exercise
     BANK_SENTENCES: 6,       // sentences in the "write six sentences" exercise
-    BANK_PER_SENTENCE: 2     // bank items each sentence must use
+    BANK_PER_SENTENCE: 2,    // bank items each sentence must use
+    // Irregular verbs practice
+    VERB_ROUND: 10,          // verbs asked in one round (missed ones come once more at the end)
+    VERB_WEAK_PER_ROUND: 5,  // at most this many of the verbs she missed before, per round
+    VERB_WEAK_MAX: 30,       // longest remembered list of missed verbs
+    VERB_NEXT_DELAY_MS: 400  // Enter is ignored this long after an answer, so the feedback is seen
   };
 
   var byId = {};
@@ -504,11 +509,14 @@
    "sat stood understood forgot heard held kept slept swept wept paid sent spent lent built lost won wore tore sold read put " +
    "cut hit let hurt cost shut fell became blew hid slid lit shook fed led fought meant dealt dreamt learnt burnt spelt " +
    "hung dug stuck struck swung shot shone rose lay laid overslept beat set upset sank quit spilt bent stung").split(" ").forEach(function (v) { IRREGULAR_PAST[v] = true; });
+  var NOT_BEFORE_BIT = { a: 1, little: 1, every: 1, one: 1, tiny: 1, the: 1, last: 1, by: 1, each: 1, this: 1, that: 1, small: 1 };
   var PRESENT_BE = { am: 1, is: 1, are: 1, "i'm": 1, "it's": 1 };
   var INTENSIFIER = { so: 1, very: 1, really: 1, too: 1 };
   function hasPastVerb(words) {
     return words.some(function (w, i) {
       if (IRREGULAR_PAST[w] === true) return true;
+      // "The dog bit me", but not "a bit cold" / "a little bit"
+      if (w === "bit") return i > 0 && NOT_BEFORE_BIT[words[i - 1]] !== 1;
       if (!/^[a-z]{2,}ed$/.test(w) || NOT_PAST_ED[w] === 1) return false;
       // "I am tired", "I am so excited": an adjective, not a past verb
       var before = INTENSIFIER[words[i - 1]] === 1 ? words[i - 2] : words[i - 1];
@@ -820,6 +828,108 @@
   };
 
   // ------------------------------------------------------------------
+  // Verbs — irregular verbs practice: base form <-> Past Simple, by choosing
+  // or by typing. Nothing here touches the word progress. The only thing kept
+  // is the list of verbs she missed ("weak"), a string in the WritingStore.
+  // ------------------------------------------------------------------
+  var verbGroups = (Array.isArray(Words.verbGroups) ? Words.verbGroups : []).filter(function (g) {
+    return g && typeof g.name === "string" && Array.isArray(g.verbs) &&
+      g.verbs.every(function (v) { return v && typeof v.base === "string" && typeof v.past === "string"; });
+  });
+  var verbList = [], verbByBase = {};
+  verbGroups.forEach(function (g) { g.verbs.forEach(function (v) { verbList.push(v); verbByBase[v.base] = v; }); });
+  // cut -> cutt, begin -> beginn; keep -> keep, draw -> draw
+  function doubled(w) {
+    var short = /^[^aeiou]*[aeiou][^aeiouwxy]$/.test(w) || /^(begin|began|forget|forgot)$/.test(w);
+    return short ? w + w.charAt(w.length - 1) : w;
+  }
+  // Made-up "wrong" forms that are real English words: never offered as wrong
+  // ("lied" is the past of the other "lie"; "costed" and "waked" are accepted).
+  var REAL_WORDS = ["lied", "costed", "waked", "seed", "sawed", "felled", "founded", "singed", "wined", "sated", "sited", "meted", "putted", "fitted", "teared", "felted", "payed", "flied"];
+  function uniquePush(arr, x, banned) {
+    if (arr.indexOf(x) === -1 && banned.indexOf(x) === -1) arr.push(x);
+  }
+  var Verbs = {
+    groups: verbGroups,
+    list: verbList,
+    byBase: function (base) { return Object.prototype.hasOwnProperty.call(verbByBase, base) ? verbByBase[base] : null; },
+    modes: ["choice", "toPast", "toBase"],
+    // The usual wrong forms: "breaked" (as if regular) and "broked" (-ed on the past form).
+    // Short verbs double the last letter, as pupils write them: cutted, runned.
+    regular: function (base) {
+      if (/e$/.test(base)) return base + "d";
+      if (/[^aeiou]y$/.test(base)) return base.slice(0, -1) + "ied";
+      return doubled(base) + "ed";
+    },
+    overPast: function (past) { return /e$/.test(past) ? past + "d" : doubled(past) + "ed"; },
+    answer: function (item) {
+      var v = verbByBase[item.base];
+      return item.dir === "toPast" ? v.past : v.base;
+    },
+    shown: function (item) {
+      var v = verbByBase[item.base];
+      return item.dir === "toPast" ? v.base : v.past;
+    },
+    // CONFIG.OPTIONS answers to choose from, the right one among them.
+    options: function (v, dir, rng) {
+      var right = dir === "toPast" ? v.past : v.base;
+      var out = [right], banned = REAL_WORDS;
+      if (dir === "toPast") {
+        uniquePush(out, Verbs.regular(v.base), banned);
+        if (v.past !== v.base) uniquePush(out, Verbs.overPast(v.past), banned);
+      }
+      // Other verbs: first those that start with the same letter (so the first
+      // letter does not give the answer away), then the same group, then any.
+      var others = verbList.filter(function (o) { return o !== v; });
+      var letter = others.filter(function (o) { return o.base.charAt(0) === v.base.charAt(0); });
+      var same = others.filter(function (o) { return letter.indexOf(o) === -1 && o.group === v.group; });
+      var rest = others.filter(function (o) { return letter.indexOf(o) === -1 && same.indexOf(o) === -1; });
+      shuffle(letter, rng).concat(shuffle(same, rng), shuffle(rest, rng)).forEach(function (o) {
+        if (out.length < CONFIG.OPTIONS) uniquePush(out, dir === "toPast" ? o.past : o.base, banned);
+      });
+      return shuffle(out.slice(0, CONFIG.OPTIONS), rng);
+    },
+    // A round: the weak verbs first (some of them), then others, in random order.
+    // mode "choice": four options, both directions mixed; "toPast" / "toBase": typed.
+    create: function (mode, weak, rng) {
+      // "cut - cut": asking for the base form would only repeat the word shown
+      function fits(v) { return mode !== "toBase" || v.base !== v.past; }
+      var weakVerbs = shuffle((weak || []).map(Verbs.byBase).filter(Boolean).filter(fits), rng).slice(0, CONFIG.VERB_WEAK_PER_ROUND);
+      var others = shuffle(verbList.filter(function (v) { return weakVerbs.indexOf(v) === -1 && fits(v); }), rng);
+      var picked = shuffle(weakVerbs.concat(others).slice(0, CONFIG.VERB_ROUND), rng);
+      return {
+        mode: mode,
+        items: picked.map(function (v) {
+          var dir = mode === "toPast" || mode === "toBase" ? mode : (v.base !== v.past && rng() < 0.5 ? "toBase" : "toPast");
+          var item = { base: v.base, dir: dir, kind: mode === "choice" ? "choice" : "typed", retry: false };
+          if (item.kind === "choice") item.options = Verbs.options(v, dir, rng);
+          return item;
+        })
+      };
+    },
+    check: function (item, answer) {
+      // "to break" and "broke." are the right word with something around it
+      var a = String(answer == null ? "" : answer).toLowerCase().replace(/[.,!?]+\s*$/, "").replace(/\s+/g, " ").trim();
+      if (item.dir === "toBase") a = a.replace(/^to /, ""); // "to break" is the base form too
+      return a !== "" && a === Verbs.answer(item);
+    },
+    // The weak list is saved as "break,say,lie": newest miss first.
+    weakKey: "v/weak",
+    parseWeak: function (text) {
+      var out = [];
+      String(text == null ? "" : text).split(",").forEach(function (b) {
+        if (Verbs.byBase(b) && out.indexOf(b) === -1) out.push(b);
+      });
+      return out;
+    },
+    nextWeak: function (weak, base, right) {
+      var out = weak.filter(function (b) { return b !== base; });
+      if (!right && Verbs.byBase(base)) out.unshift(base);
+      return out.slice(0, CONFIG.VERB_WEAK_MAX);
+    }
+  };
+
+  // ------------------------------------------------------------------
   // Stats
   // ------------------------------------------------------------------
   var Stats = {
@@ -841,6 +951,6 @@
     CONFIG: CONFIG, Words: Words, pages: PAGES, byId: byId, Text: Text, Progress: Progress,
     Distractors: Distractors, Selector: Selector, Round: Round,
     Storage: Storage, freshState: freshState, upgrade: upgrade, Stats: Stats, shuffle: shuffle,
-    Writing: Writing, WritingStore: WritingStore, Unseen: Unseen, Exam: Exam
+    Writing: Writing, WritingStore: WritingStore, Unseen: Unseen, Exam: Exam, Verbs: Verbs
   };
 });

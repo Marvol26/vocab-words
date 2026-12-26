@@ -5,9 +5,9 @@
 // deployable file, or tests/deploy-contract.test.js fails the suite.
 "use strict";
 
-var APP_VERSION = "0.4.0";
-var RELEASE = "0.4.0-1f92bb79ff";
-var HASHED_ASSETS = ["words.js?v=87d123d4c8", "core.js?v=8959e9ae8d", "strings.js?v=5491104327", "app.js?v=64bd4e974e", "styles.css?v=f2aa2809b8"];
+var APP_VERSION = "0.5.0";
+var RELEASE = "0.5.0-1ff47bfdd8";
+var HASHED_ASSETS = ["words.js?v=79949214fa", "core.js?v=dac903e8b9", "strings.js?v=1878448c84", "app.js?v=da62227e1e", "styles.css?v=509af4d235"];
 var CACHE_NAME = "vocab-" + RELEASE;
 // index.html/manifest/icons are precached unversioned but still busted on
 // every deploy because RELEASE (part of CACHE_NAME) folds in their bytes via

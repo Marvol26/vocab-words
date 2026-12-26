@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  var APP_VERSION = "0.4.0";
+  var APP_VERSION = "0.5.0";
   var Core = window.VocabCore;
   var CONFIG = Core.CONFIG;
   var T = window.VocabText.T;
@@ -16,7 +16,8 @@
     bootWarning: null,
     cards: { order: null, idx: 0, flipped: false },
     writing: null,
-    exam: { match: null, gaps: null }
+    exam: { match: null, gaps: null },
+    verbs: { round: null, weak: [], unsaved: false }
   };
   function S() { return App.storage.state; }
   var rng = Math.random;
@@ -173,6 +174,7 @@
           '<button class="secondary" data-action="nav-cards">' + T.home.cardsBtn + "</button>" +
           '<button class="secondary" data-action="nav-words">' + T.home.wordsBtn + "</button>" +
           (hasWriting() ? '<button class="secondary" data-action="nav-writing">' + T.writing.homeBtn + "</button>" : "") +
+          (hasVerbs() ? '<button class="secondary" data-action="nav-verbs">' + T.verbs.homeBtn + "</button>" : "") +
           (hasExam() ? '<button class="secondary" data-action="nav-exam">' + T.exam.homeBtn + "</button>" : "") +
         "</div>" +
         (showInstall ? '<div id="install-banner">' + T.home.installBanner + "</div>" : "") +
@@ -184,6 +186,7 @@
     bindAction("nav-words", function () { navigate("words"); });
     bindAction("nav-writing", function () { navigate("writing"); });
     bindAction("nav-exam", function () { navigate("exam"); });
+    bindAction("nav-verbs", function () { navigate("verbs"); });
     bindAction("nav-settings", function () { navigate("settings"); });
   };
   function pct(a, b) { return b ? Math.round((100 * a) / b) : 0; }
@@ -472,6 +475,7 @@
   function hasWriting() { return !!(App.writing && Core.Writing && T.writing && Core.Writing.tasks.length); }
   function hasUnseen() { return !!(CONFIG.UNSEEN_ENABLED && App.writing && Core.Unseen && T.unseen && Core.Unseen.shown && Core.Unseen.shown.length); }
   function hasExam() { return !!(Core.Exam && T.exam && Core.Exam.words.length >= CONFIG.EXAM_SET); }
+  function hasVerbs() { return !!(Core.Verbs && T.verbs && Core.Verbs.list.length >= CONFIG.VERB_ROUND); }
   function hasBanks() { return !!(hasExam() && App.writing && Core.Exam.banks.length); }
 
   // Saves one typed text or answer and says so next to the field: the banner
@@ -856,12 +860,12 @@
         '<div class="tasks">' +
           part(P.reading, hasUnseen() ? btn("unseens", T.exam.readingBtn) : "") +
           part(P.vocabulary, btn("match", T.exam.matchBtn) + btn("gaps", T.exam.gapsBtn) + (hasBanks() ? btn("banks", T.exam.banksBtn) : "")) +
-          part(P.grammar, hasWriting() ? btn("writing", T.exam.grammarBtn) : "") +
+          part(P.grammar, (hasWriting() ? btn("writing", T.exam.grammarBtn) : "") + (hasVerbs() ? btn("verbs", T.verbs.examBtn) : "")) +
         "</div>" +
         '<button class="secondary" data-action="home">' + T.writing.homeBtn2 + "</button>" +
       "</div>"
     );
-    ["unseens", "match", "gaps", "banks", "writing", "home"].forEach(function (name) {
+    ["unseens", "match", "gaps", "banks", "writing", "verbs", "home"].forEach(function (name) {
       bindAction(name, function () { navigate(name); });
     });
   };
@@ -1075,6 +1079,187 @@
     });
     bindAction("list", function () { navigate("banks"); });
     bindAction("home", function () { navigate("home"); });
+  };
+
+  // ------------------------------------------------------------------
+  // Screens: Verbs (menu and the book's list) and Verbround (one round:
+  // base form <-> Past Simple). A round lives in memory only; the list of
+  // missed verbs is saved so the next round starts with them.
+  // ------------------------------------------------------------------
+  // While the list cannot be saved it is kept in memory, so misses still count in this visit.
+  function verbWeak() {
+    return App.writing && !App.verbs.unsaved ? Core.Verbs.parseWeak(App.writing.get(Core.Verbs.weakKey)) : App.verbs.weak;
+  }
+  function setVerbWeak(list) {
+    App.verbs.weak = list;
+    App.verbs.unsaved = !(App.writing && App.writing.set(Core.Verbs.weakKey, list.join(",")).ok);
+  }
+  Screens.verbs = function () {
+    if (!hasVerbs()) { navigate("home"); return; }
+    if (App.writing) App.writing.load();
+    var V = Core.Verbs;
+    var weak = verbWeak();
+    var modes = V.modes.map(function (m) {
+      return '<button class="task" data-mode="' + m + '"><span>' + T.verbs.modes[m] + "</span></button>";
+    }).join("");
+    var groups = V.groups.map(function (g) {
+      return '<div class="vgroup"><div class="vname" dir="ltr" lang="en">' + escapeHtml(g.name) + "</div>" +
+        g.verbs.map(function (v) {
+          return '<div class="vrow"><span dir="ltr" lang="en"><b>' + escapeHtml(v.base) + "</b> \u2013 " + escapeHtml(v.past) + "</span>" +
+            '<span class="muted">' + escapeHtml(v.he || "") + "</span></div>";
+        }).join("") + "</div>";
+    }).join("");
+    render(
+      '<div class="screen top" data-screen="verbs">' +
+        "<h2>" + T.verbs.title + "</h2>" +
+        '<div class="muted">' + T.verbs.intro + "</div>" +
+        '<div class="tasks">' + modes + "</div>" +
+        (weak.length ? '<div class="muted">' + T.verbs.weakNote(en(weak.join(", "))) + "</div>" : "") +
+        '<div class="row">' +
+          (hasExam() ? '<button class="secondary" data-action="exam">' + T.exam.backBtn + "</button>" : "") +
+          '<button class="ghost" data-action="home">' + T.writing.homeBtn2 + "</button>" +
+        "</div>" +
+        "<h3>" + T.verbs.listHead + "</h3>" +
+        '<div class="vlist">' + groups + "</div>" +
+      "</div>"
+    );
+    var btns = document.querySelectorAll("[data-mode]");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function (ev) { startVerbRound(ev.currentTarget.getAttribute("data-mode")); });
+    }
+    bindAction("exam", function () { navigate("exam"); });
+    bindAction("home", function () { navigate("home"); });
+  };
+  function startVerbRound(mode) {
+    var round = Core.Verbs.create(mode, verbWeak(), Math.random);
+    round.idx = 0; round.right = 0; round.total = round.items.length; round.mistakes = [];
+    App.verbs.round = round;
+    if (currentHashScreen() === "verbround") Screens.verbround(); else navigate("verbround");
+  }
+  Screens.verbround = function () {
+    var round = App.verbs.round;
+    if (!hasVerbs() || !round) { navigate(hasVerbs() ? "verbs" : "home"); return; }
+    var V = Core.Verbs;
+    if (round.idx >= round.items.length) {
+      var missed = round.mistakes.map(function (b) { return "<div>" + T.verbs.pair(V.byBase(b)) + "</div>"; }).join("");
+      render(
+        '<div class="screen" data-screen="verbround">' +
+          '<div class="hero">🔁</div>' +
+          "<h2>" + T.verbs.doneTitle + "</h2>" +
+          '<div class="good">' + (round.right === round.total ? T.verbs.perfect : T.verbs.score(round.right, round.total)) + "</div>" +
+          (missed ? '<div class="card"><div class="muted">' + T.verbs.mistakesHead + "</div>" + missed + "</div>" : "") +
+          '<div class="row">' +
+            '<button data-action="again">' + T.verbs.againBtn + "</button>" +
+            '<button class="secondary" data-action="menu">' + T.verbs.menuBtn + "</button>" +
+          "</div>" +
+        "</div>"
+      );
+      bindAction("again", function () { startVerbRound(round.mode); });
+      bindAction("menu", function () { App.verbs.round = null; navigate("verbs"); });
+      return;
+    }
+    var item = round.items[round.idx];
+    var v = V.byBase(item.base);
+    var body;
+    if (item.kind === "typed") {
+      body =
+        '<form class="typed" data-form="typed" autocomplete="off">' +
+          '<input id="typed-input" dir="ltr" lang="en" autocapitalize="none" autocorrect="off" spellcheck="false" ' +
+          'autocomplete="off" enterkeyhint="done" placeholder="' + escapeHtml(T.verbs.placeholder) + '" />' +
+          '<button type="submit" data-action="check">' + T.verbs.checkBtn + "</button>" +
+        "</form>";
+    } else {
+      body = '<div class="options" dir="ltr">' + item.options.map(function (o) {
+        return '<button class="option" data-option="' + escapeHtml(o) + '">' + en(o) + "</button>";
+      }).join("") + "</div>";
+    }
+    render(
+      '<div class="screen compact" data-screen="verbround">' +
+        '<div class="topbar">' +
+          '<button class="ghost" data-action="exit">' + T.verbs.exitBtn + "</button>" +
+          '<div class="muted">' + (item.retry ? T.verbs.again : T.verbs.counter(Math.min(round.idx + 1, round.total), round.total)) + "</div>" +
+        "</div>" +
+        '<div class="muted">' + T.verbs.ask[item.dir] + "</div>" +
+        '<div class="prompt-en">' + en(V.shown(item)) + "</div>" +
+        // past -> present: the Hebrew would give the answer away, so it comes with the feedback
+        '<div class="muted" id="verb-he">' + (item.dir === "toPast" ? escapeHtml(v.he || "") : "&nbsp;") + "</div>" +
+        body +
+        '<div class="feedback" id="verb-feedback" aria-live="polite"></div>' +
+      "</div>"
+    );
+    function next() {
+      clearTimeout(App.feedbackTimer);
+      if (App.verbs.round !== round || round.items[round.idx] !== item) return;
+      round.idx += 1;
+      if (currentHashScreen() === "verbround") Screens.verbround();
+    }
+    // The answered state is kept on the item, so coming back to this screen
+    // (back / forward) shows the result and never lets it be answered twice.
+    function paintDone(el, auto) {
+      var ok = item.ok;
+      if (el) el.classList.add(ok ? "right" : "wrong");
+      var all = document.querySelectorAll("[data-option]");
+      for (var i = 0; i < all.length; i++) all[i].disabled = true;
+      var input = document.getElementById("typed-input");
+      if (input) input.readOnly = true; // not disabled: that would close the iPad keyboard
+      // Typed: the check button becomes "next" and stays enabled, so Enter moves
+      // on (a form whose button is disabled does not submit on Enter).
+      var check = document.querySelector("[data-action=check]");
+      if (check) check.textContent = T.verbs.nextBtn;
+      document.getElementById("verb-he").textContent = v.he || "";
+      var fb = document.getElementById("verb-feedback");
+      fb.innerHTML = '<div class="' + (ok ? "good" : "bad") + '">' + (ok ? T.verbs.right : T.verbs.wrong) + " " + T.verbs.pair(v) + "</div>" +
+        (auto || check ? "" : '<button data-action="next">' + T.verbs.nextBtn + "</button>");
+      if (auto) App.feedbackTimer = setTimeout(next, 900);
+      else bindAction("next", next);
+    }
+    function answer(value, el) {
+      if (item.done) return;
+      item.done = true;
+      item.doneAt = Date.now();
+      item.given = String(value);
+      var ok = item.ok = V.check(item, value);
+      if (!item.retry) {
+        if (ok) round.right += 1; else round.mistakes.push(item.base);
+        if (App.writing && !App.verbs.unsaved) App.writing.load(); // another open copy may have added misses
+        setVerbWeak(V.nextWeak(verbWeak(), item.base, ok));
+        // a missed verb comes once more at the end, for no score
+        if (!ok) {
+          var again = { base: item.base, dir: item.dir, kind: item.kind, retry: true };
+          if (item.options) again.options = Core.shuffle(item.options, Math.random);
+          round.items.push(again);
+        }
+      }
+      // Typed: no timer. The next question comes on Enter or "next", inside her
+      // own tap, so the iPad keeps the keyboard open.
+      paintDone(el, ok && item.kind === "choice");
+    }
+    var opts = document.querySelectorAll("[data-option]");
+    for (var i = 0; i < opts.length; i++) {
+      opts[i].addEventListener("click", function (ev) { answer(ev.currentTarget.getAttribute("data-option"), ev.currentTarget); });
+    }
+    var form = document.querySelector('[data-form="typed"]');
+    var input = document.getElementById("typed-input");
+    if (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (item.done) {
+          // a held Enter must not skip the feedback
+          if (Date.now() - item.doneAt >= CONFIG.VERB_NEXT_DELAY_MS) next();
+          return;
+        }
+        if (input.value.trim() === "") return;
+        answer(input.value, input);
+      });
+      input.focus();
+    }
+    if (item.done) {
+      if (input) input.value = item.given;
+      var chosen = null;
+      for (var c = 0; c < opts.length; c++) if (opts[c].getAttribute("data-option") === item.given) chosen = opts[c];
+      paintDone(input || chosen, false);
+    }
+    bindAction("exit", function () { App.verbs.round = null; navigate("verbs"); });
   };
 
   // ------------------------------------------------------------------

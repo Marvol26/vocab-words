@@ -274,6 +274,32 @@ window.VocabText = (function () {
       }
     },
 
+    verbs: {
+      homeBtn: "פעלים 🔁",
+      examBtn: "פעלים: הווה ↔ עבר 🔁",
+      title: "פעלים לא רגילים 🔁",
+      intro: "הפעלים מהרשימה בספר: מהווה לעבר ומעבר להווה",
+      modes: { choice: "בחירה מתוך ארבע (שני הכיוונים)", toPast: "כתיבה: הווה ← עבר", toBase: "כתיבה: עבר ← הווה" },
+      weakNote: function (verbs) { return "פעלים לחיזוק: " + verbs; },
+      listHead: "הרשימה מהספר",
+      ask: { toPast: "מה צורת העבר (Past Simple)?", toBase: "מה צורת ההווה (צורת הבסיס)?" },
+      placeholder: "הקלידי באנגלית",
+      checkBtn: "בדיקה",
+      nextBtn: "הבא ←",
+      exitBtn: "יציאה",
+      counter: function (n, total) { return bdi(n + " / " + total); },
+      again: "שוב, בלי ניקוד",
+      right: "נכון! ✓",
+      wrong: "לא נכון ✗",
+      pair: function (v) { return en(v.base + " \u2192 " + v.past); },
+      doneTitle: "סיימת סבב! 🎉",
+      score: function (r, t) { return bdi(r + " / " + t) + " נכון בניסיון הראשון"; },
+      perfect: "בלי אף טעות! 🌟",
+      mistakesHead: "כדאי לחזור על:",
+      againBtn: "עוד סבב",
+      menuBtn: "לתפריט הפעלים"
+    },
+
     misc: {
       updateAvailable: "יש גרסה חדשה!",
       reloadBtn: "לעדכן"
